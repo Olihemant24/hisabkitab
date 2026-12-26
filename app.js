@@ -8,7 +8,7 @@ const PERIODS_TAB = 'Cashbook Periods';
 const DEFAULT_CLIENT_ID = '';
 const DEFAULT_API_KEY = '';
 const DEFAULT_APP_ID = '';
-const APP_BUILD = 42;
+const APP_BUILD = 43;
 const MIN_PASSWORD_LENGTH = 4;
 const MAX_LOCAL_ARCHIVES = 5;
 
@@ -249,10 +249,23 @@ async function bookConfig(book) {
   if (!book) return { ...base, responseTab: 'Form responses 1', dashboardTab: 'Dashboard', spreadsheetId: '', spreadsheetName: '', bookId: null };
   return { ...base, responseTab: book.responseTab || 'Form responses 1', dashboardTab: book.dashboardTab || 'Dashboard', spreadsheetId: book.spreadsheetId || '', spreadsheetName: book.spreadsheetName || '', bookId: book.id };
 }
-async function updateActiveBookConfig(patch) { const b = activeBook(); if (!b) return; Object.assign(b, patch); await saveBooks(); cachedConfig = await bookConfig(b); }
+function checkSheetOwner(book, sheetId) {
+  if (!sheetId) return;
+  const owner = books.find(other => other.id !== book.id && other.spreadsheetId === sheetId);
+  if (owner) throw new Error(`This Sheet is already linked to “${owner.name}”. Choose a separate Sheet for “${book.name}”.`);
+}
+async function updateActiveBookConfig(patch) {
+  const b = activeBook();
+  if (!b) return;
+  checkSheetOwner(b, patch.spreadsheetId);
+  Object.assign(b, patch);
+  showBookSettings(b);
+  await saveBooks();
+  cachedConfig = await bookConfig(activeBook());
+}
 async function switchBook(id) {
   if (!books.some(b => b.id === id) || id === currentBookId) return;
-  currentBookId = id; await saveSetting(CURRENT_BOOK_KEY, id);
+  currentBookId = id; showBookSettings(activeBook()); await saveSetting(CURRENT_BOOK_KEY, id);
   cachedConfig = await bookConfig(activeBook());
   await refreshView(); announce(`Switched to ${activeBook().name}.`);
 }
@@ -268,7 +281,7 @@ async function deleteBook(book, opts = {}) {
   if (books.length <= 1) throw new Error('You need at least one book.');
   if (isSyncing) throw new Error('Wait for the current sync to finish.');
   if (deleteSheet && book.spreadsheetId && navigator.onLine && tokenIsValid()) { try { await driveDeleteFile(book.spreadsheetId); } catch (e) { console.warn(e); } }
-  if (book.id === currentBookId) { const o = books.find(b => b.id !== book.id); currentBookId = o?.id || null; if (currentBookId) await saveSetting(CURRENT_BOOK_KEY, currentBookId); }
+  if (book.id === currentBookId) { const o = books.find(b => b.id !== book.id); currentBookId = o?.id || null; showBookSettings(o); if (currentBookId) await saveSetting(CURRENT_BOOK_KEY, currentBookId); }
   for (const r of await getBookTransactions(book.id)) await deleteTransaction(r.id);
   books = books.filter(b => b.id !== book.id); await saveBooks();
   await deleteSetting(`startingBalance:${book.id}`); await deleteSetting(`periodStart:${book.id}`);
@@ -761,7 +774,7 @@ async function refreshView() {
 function spreadsheetIdFrom(v) { const m = String(v || '').trim().match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/); return m ? m[1] : String(v || '').trim(); }
 async function loadConfigFromForm() {
   const saved = await getSetting('googleConfig', {}); const book = activeBook();
-  return { currencyCode: elements.currencyCode?.value?.trim().toUpperCase() || saved.currencyCode || DEFAULT_CURRENCY, clientId: elements.clientId?.value?.trim() || saved.clientId || DEFAULT_CLIENT_ID, apiKey: elements.apiKey?.value?.trim() || saved.apiKey || DEFAULT_API_KEY, appId: elements.appId?.value?.trim() || saved.appId || DEFAULT_APP_ID, spreadsheetId: spreadsheetIdFrom(elements.spreadsheetInput?.dataset?.spreadsheetId || book?.spreadsheetId || ''), spreadsheetName: elements.spreadsheetInput?.dataset?.spreadsheetName || book?.spreadsheetName || '', responseTab: elements.responseTab?.value?.trim() || book?.responseTab || 'Form responses 1', dashboardTab: elements.dashboardTab?.value?.trim() || book?.dashboardTab || 'Dashboard' };
+  return { currencyCode: elements.currencyCode?.value?.trim().toUpperCase() || saved.currencyCode || DEFAULT_CURRENCY, clientId: elements.clientId?.value?.trim() || saved.clientId || DEFAULT_CLIENT_ID, apiKey: elements.apiKey?.value?.trim() || saved.apiKey || DEFAULT_API_KEY, appId: elements.appId?.value?.trim() || saved.appId || DEFAULT_APP_ID, bookId: book?.id, spreadsheetId: book?.spreadsheetId || '', spreadsheetName: book?.spreadsheetName || '', responseTab: elements.responseTab?.value?.trim() || book?.responseTab || 'Form responses 1', dashboardTab: elements.dashboardTab?.value?.trim() || book?.dashboardTab || 'Dashboard' };
 }
 async function loadSavedConfig() {
   const c = await bookConfig(activeBook());
@@ -770,6 +783,9 @@ async function loadSavedConfig() {
   if (elements.clientId) elements.clientId.value = c.clientId || DEFAULT_CLIENT_ID;
   if (elements.apiKey) elements.apiKey.value = c.apiKey || DEFAULT_API_KEY;
   if (elements.appId) elements.appId.value = c.appId || DEFAULT_APP_ID;
+  if (c.bookId === currentBookId) showBookSettings(c);
+}
+function showBookSettings(c = {}) {
   const sid = c.spreadsheetId || '', sn = c.spreadsheetName || '';
   if (elements.spreadsheetInput) { elements.spreadsheetInput.dataset.spreadsheetId = sid; elements.spreadsheetInput.dataset.spreadsheetName = sn; elements.spreadsheetInput.value = sid ? `${sn || 'Selected'} · ${sid}` : ''; }
   if (elements.responseTab) elements.responseTab.value = c.responseTab || 'Form responses 1';
@@ -781,7 +797,8 @@ async function saveConfig() {
     await persistCurrencyCode(f.currencyCode);
     const saved = await getSetting('googleConfig', {});
     await saveSetting('googleConfig', { ...saved, clientId: f.clientId, apiKey: f.apiKey, appId: f.appId, currencyCode: f.currencyCode });
-    await updateActiveBookConfig({ spreadsheetId: f.spreadsheetId, spreadsheetName: f.spreadsheetName, responseTab: f.responseTab, dashboardTab: f.dashboardTab });
+    if (f.bookId !== activeBook()?.id) throw new Error('Book changed. Reopen settings.');
+    await updateActiveBookConfig({ responseTab: f.responseTab, dashboardTab: f.dashboardTab });
     setSetupStatus(`Settings saved for “${activeBook()?.name || 'this device'}”.`);
     announce('Settings saved.'); await refreshView();
   } catch (e) { setSetupStatus(e.message || 'Could not save settings.', true); }
@@ -800,7 +817,7 @@ function loadGoogleIdentity() {
     const ex = document.querySelector('script[data-google-identity]');
     if (ex) { ex.addEventListener('load', res, { once: true }); ex.addEventListener('error', () => rej(new Error('Could not load Google sign-in.')), { once: true }); return; }
     const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true; s.dataset.googleIdentity = 'true';
-    s.onload = res; s.onerror = () => rej(new Error('Could not load Google sign-in.')); document.head.append(s);
+    s.onload = res; s.onerror = () => { s.remove(); rej(new Error('Could not load Google sign-in.')); }; document.head.append(s);
   });
 }
 function requestGoogleToken(config, promptMode = '') {
@@ -820,7 +837,7 @@ function loadGooglePicker() {
     const ex = document.querySelector('script[data-google-picker]');
     if (ex) { ex.addEventListener('load', fin, { once: true }); ex.addEventListener('error', () => rej(new Error('Could not load Picker.')), { once: true }); return; }
     const s = document.createElement('script'); s.src = 'https://apis.google.com/js/api.js'; s.async = true; s.defer = true; s.dataset.googlePicker = 'true';
-    s.onload = fin; s.onerror = () => rej(new Error('Could not load Picker.')); document.head.append(s);
+    s.onload = fin; s.onerror = () => { s.remove(); rej(new Error('Could not load Picker.')); }; document.head.append(s);
   });
 }
 function showGoogleSheetPicker(c, token) {
@@ -856,6 +873,8 @@ async function connectGoogle() {
   finally { elements.connectGoogle.disabled = false; await refreshView(); }
 }
 async function chooseGoogleSheet() {
+  const target = activeBook();
+  if (!target) { setSetupStatus('Create a book first.', true); return; }
   if (!navigator.onLine) { setSetupStatus('Choose while online.', true); return; }
   try { await ensureSignedIn(); } catch (e) { setSetupStatus(e.message, true); return; }
   const c = await loadConfigFromForm();
@@ -866,11 +885,12 @@ async function chooseGoogleSheet() {
     const sv = await getSetting('googleConfig', {}); await saveSetting('googleConfig', { ...sv, clientId: c.clientId, apiKey: c.apiKey, appId: c.appId, currencyCode: c.currencyCode });
     const sel = await showGoogleSheetPicker(c, accessToken);
     if (!sel) { setSetupStatus('No Sheet selected.'); return; }
+    if (target !== activeBook()) { setSetupStatus('Book changed. Select the Sheet again.', true); return; }
+    try { checkSheetOwner(target, sel.id); }
+    catch (e) { setSetupStatus(e.message, true); return; }
     c.spreadsheetId = sel.id; c.spreadsheetName = sel.name || 'Selected';
     try { const tabs = await readSheetTabs({ ...c, spreadsheetId: sel.id }); const tt = tabs.map(t => t.title); c.responseTab = tt.find(t => /form responses/i.test(t)) || tt.find(t => !/dashboard/i.test(t) && t !== PERIODS_TAB) || activeBook()?.name || 'Personal'; c.dashboardTab = tt.find(t => /dashboard/i.test(t)) || 'Dashboard'; } catch {}
-    elements.spreadsheetInput.dataset.spreadsheetId = c.spreadsheetId; elements.spreadsheetInput.dataset.spreadsheetName = c.spreadsheetName; elements.spreadsheetInput.value = `${c.spreadsheetName} · ${c.spreadsheetId}`;
-    if (elements.responseTab) elements.responseTab.value = c.responseTab;
-    if (elements.dashboardTab) elements.dashboardTab.value = c.dashboardTab;
+    if (target !== activeBook()) { setSetupStatus('Book changed. Select the Sheet again.', true); return; }
     await updateActiveBookConfig({ spreadsheetId: c.spreadsheetId, spreadsheetName: c.spreadsheetName, responseTab: c.responseTab, dashboardTab: c.dashboardTab });
     setSetupStatus(`Selected “${c.spreadsheetName}”. Loading history…`);
     await syncAll();
@@ -974,7 +994,7 @@ async function createSheetForBook(book, opt = {}) {
     sid = created.spreadsheetId;
     if (!sid) throw new Error('No spreadsheet ID returned.');
     if (folderId) await moveFileToFolder(sid, folderId);
-    book.spreadsheetId = sid; book.spreadsheetName = created.properties?.title || sheetTitle; book.responseTab = responseTab; book.dashboardTab = dashboardTab; await saveBooks();
+    book.spreadsheetId = sid; book.spreadsheetName = created.properties?.title || sheetTitle; book.responseTab = responseTab; book.dashboardTab = dashboardTab; if (book === activeBook()) showBookSettings(book); await saveBooks();
     const headers = ['Timestamp', `Money Came In (${c.currencyCode})`, `Money Went Out (${c.currencyCode})`, 'Remarks'];
     await sheetsRequest(sheetValuesUrl(sid, `${quoteSheetName(responseTab)}!A1:D1`, 'valueInputOption=RAW'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: [headers] }) });
     await sheetsRequest(sheetValuesUrl(sid, `${quoteSheetName(dashboardTab)}!A1:B13`, 'valueInputOption=USER_ENTERED'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: buildDashboardValues({ ...c, responseTab, dashboardTab }, 0) }) });
@@ -987,7 +1007,7 @@ async function createSheetForBook(book, opt = {}) {
     announce('Sheet created.');
     if (syncAfter) await syncAll();
   } catch (e) {
-    if (sid) { book.spreadsheetId = sid; book.spreadsheetName = created?.properties?.title || sheetTitle; book.responseTab = responseTab; book.dashboardTab = dashboardTab; try { await saveBooks(); } catch {} setSetupStatus(`Sheet created but setup failed: ${e.message}.`, true); }
+    if (sid) { book.spreadsheetId = sid; book.spreadsheetName = created?.properties?.title || sheetTitle; book.responseTab = responseTab; book.dashboardTab = dashboardTab; if (book === activeBook()) showBookSettings(book); try { await saveBooks(); } catch {} setSetupStatus(`Sheet created but setup failed: ${e.message}.`, true); }
     else setSetupStatus(e.message || 'Could not create the Sheet.', true);
   }
   finally { elements.createNewSheet.disabled = false; elements.chooseGoogleSheet.disabled = false; await refreshView(); }
@@ -1325,6 +1345,7 @@ async function archiveAndStartFresh() {
 
 // ===== SYNC =====
 async function syncBookToSheet(book) {
+  checkSheetOwner(book, book.spreadsheetId);
   const config = await bookConfig(book);
   if (!config.spreadsheetId) throw new Error('No Sheet.');
   const unsynced = (await archiveGetForBook(book.id)).filter(a => !a.synced).sort((a, b) => tsOf(a) - tsOf(b));
@@ -1694,11 +1715,13 @@ function bindBookEvents() {
       const book = await createBook(name);
       const reserved = await getSetting('reservedSheet', null);
       if (reserved && reserved.spreadsheetId) {
+        checkSheetOwner(book, reserved.spreadsheetId);
         book.spreadsheetId = reserved.spreadsheetId;
         book.spreadsheetName = reserved.spreadsheetName;
         book.responseTab = reserved.responseTab;
         book.dashboardTab = reserved.dashboardTab;
         await saveBooks();
+        if (book === activeBook()) showBookSettings(book);
         await deleteSetting('reservedSheet');
         announce(`Created "${book.name}" — attached to your fresh Sheet.`);
       } else {
