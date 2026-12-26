@@ -17,11 +17,22 @@ An offline-first personal cashbook built as an installable Progressive Web App (
 - Unlock with **Face ID / Touch ID / fingerprint** using your browser's passkey. The password itself is never stored on the device.
 - Forgot your password? Erase this device's data, then reconnect your Google Sheet to bring back synced entries.
 
+## Trying build 44
+
+Run `node --test tests/offline.cjs` for simulated checks. Serve this directory with `python3 -m http.server 8080 --bind 127.0.0.1` and open http://localhost:8080 on that computer. Use a separate HTTPS origin on a phone.
+
+1. Start with an empty test book and a new test Sheet. Wait for the offline indicator. Go offline, save NPR 500 in and NPR 120 out, reopen offline and verify NPR 380.
+2. Reconnect with the app unlocked. If prompted, sign in. Check for two entries only. Repeat sync and verify that each ID occurs once. Repeat with a separate Office book.
+3. For migration, first finish syncing the old app. In an empty, unlinked book choose **Google Sheet & settings → Move from My Cashbook**. Pick a sample Sheet and verify its tab, count, opening and closing balances. Cancel if they differ. Confirmation creates a separate file in My Drive. Only the active tab is imported. Archived tabs stay in the copied spreadsheet. Unsynced and device-only entries are excluded.
+4. Compare the new file and local balances with the original before switching. Keep the old app and Sheet. Only copy workplace data with permission. Direct linking allows edits to the selected Sheet, so use the copy option for migration.
+
+Closed or locked apps do not upload. Sync retries when the app is open, unlocked, online and authorized. Use one device to enter transactions during the pilot.
+
 ## Google Sheets connection
 
 The app uses Google Identity Services and Google Picker with the per-file `drive.file` permission. It asks to use only the spreadsheet selected in Picker, instead of requesting access to every spreadsheet. See Google's [Drive scopes guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) and [Google Picker guide](https://developers.google.com/workspace/drive/picker/guides/web-picker?hl=en).
 
-Before connecting, configure an HTTPS origin and a Google Cloud project with the Google Sheets API and Google Picker API enabled. Create a web OAuth client, an API key restricted to the app's origin and Picker API, and note the project number. The app ships with shared default credentials, but you can replace them under **Settings → Google Cloud credentials (change your Google ID)**.
+Before connecting, configure an HTTPS origin and a Google Cloud project with the Google Sheets API, Google Drive API and Google Picker API enabled. Create a web OAuth client, an API key restricted to the app's origin and Picker API, and note the project number. The app ships with shared default credentials, but you can replace them under **Settings → Google Cloud credentials (change your Google ID)**.
 
 The starter settings use NPR to match the original cashbook, but the app can be set to another supported currency before the first entry. Change the currency under **Cashbook settings and Google Sheets sync**. After entries exist on a device, the app locks that device to the saved currency to protect its totals; use a separate browser profile or clear the local records only after syncing them to start a different cashbook in another currency.
 

@@ -1,5 +1,5 @@
 // Offline cache for HisabKitab. Raise the number in CACHE_NAME every time you upload new files.
-const CACHE_NAME = 'hisabkitab-shell-v29';
+const CACHE_NAME = 'hisabkitab-shell-v30';
 
 // The app cannot work offline without these. If one cannot be downloaded, the update is not installed.
 const CORE_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
@@ -55,7 +55,8 @@ self.addEventListener('fetch', (event) => {
   if (requestUrl.origin !== self.location.origin) return;
   event.respondWith((async () => {
     // ignoreSearch: opening the app as "/?source=pwa" or from a link with extra text still finds the saved page.
-    const cached = await caches.match(event.request, { ignoreSearch: true });
+    const local = await caches.open(CACHE_NAME);
+    const cached = await local.match(event.request, { ignoreSearch: true });
     if (cached) return cleanCopy(cached);
     try {
       const response = await fetch(event.request);
@@ -66,7 +67,7 @@ self.addEventListener('fetch', (event) => {
       return response;
     } catch {
       if (event.request.mode === 'navigate') {
-        const home = (await caches.match('./')) || (await caches.match('./index.html'));
+        const home = (await local.match('./')) || (await local.match('./index.html'));
         if (home) return cleanCopy(home);
       }
       return Response.error();

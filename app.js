@@ -8,7 +8,7 @@ const PERIODS_TAB = 'Cashbook Periods';
 const DEFAULT_CLIENT_ID = '';
 const DEFAULT_API_KEY = '';
 const DEFAULT_APP_ID = '';
-const APP_BUILD = 43;
+const APP_BUILD = 44;
 const MIN_PASSWORD_LENGTH = 4;
 const MAX_LOCAL_ARCHIVES = 5;
 
@@ -142,7 +142,12 @@ function clearSavedToken() { accessToken = null; tokenExpiresAt = 0; try { sessi
 function tokenIsValid() { return !!accessToken && tokenExpiresAt > Date.now() + 60000; }
 function activeBook() { return books.find(b => b.id === currentBookId) || books[0] || null; }
 async function effectiveConfig() { return bookConfig(activeBook()); }
-async function ensureSignedIn() { if (tokenIsValid()) return; await requestGoogleToken(await effectiveConfig()); }
+async function ensureSignedIn() {
+  if (tokenIsValid()) return;
+  const config = await effectiveConfig();
+  if (!config.clientId) throw new Error('Set up Google in Settings → Advanced and save first. Offline entries still work.');
+  await requestGoogleToken(config);
+}
 
 const $ = id => document.getElementById(id);
 const elements = {
@@ -706,19 +711,23 @@ async function createTransaction(event) {
   const btn = elements.transactionForm.querySelector('button[type="submit"]');
   if (btn?.disabled) return;
   const inc = moneyToMinorUnits(elements.moneyIn.value), exp = moneyToMinorUnits(elements.moneyOut.value), rem = elements.remarks.value.trim();
+  if (inc > 0 && exp > 0) { setFeedback('Enter money in or money out. Save separate transactions for both.', true); return; }
   if (inc <= 0 && exp <= 0) { setFeedback('Enter an amount for money in or money out.', true); return; }
+  const destination = activeBook();
   const rec = { id: newId(), bookId: currentBookId, createdAt: new Date().toISOString(), currencyCode: activeCurrencyCode, moneyInMinor: inc, moneyOutMinor: exp, remarks: rem, syncState: 'pending', source: 'local' };
   if (btn) btn.disabled = true;
   try {
     await putTransaction(rec);
-    elements.transactionForm.reset();
-    setFeedback(`Saved to ${activeBook().name} at ${localTimeLabel(rec)}.`);
-    await refreshView();
-    if (navigator.onLine && tokenIsValid() && activeBook()?.spreadsheetId) void autoSync().catch(() => {});
-    else if (navigator.onLine) setSyncStatus('Saved on this device', 'Connect Google to upload.', 'pending');
-    else setSyncStatus('Saved offline', 'Queued for when you are online.', 'offline');
-  } catch (e) { setFeedback(e.message || 'Could not save.', true); }
-  finally { if (btn) btn.disabled = false; }
+  } catch (e) {
+    setFeedback('Not saved. Keep this entry open and check device storage.', true);
+    return;
+  } finally { if (btn) btn.disabled = false; }
+  elements.transactionForm.reset();
+  setFeedback(`Saved to ${destination.name} at ${localTimeLabel(rec)}.`);
+  try { await refreshView(); }
+  catch { setFeedback('Saved on this device. Reload to update the totals.'); }
+  if (destination.spreadsheetId) void autoSync().catch(() => {});
+
 }
 function renderTransactions(recs) {
   const vis = recs.slice().sort((a, b) => tsOf(b) - tsOf(a)).slice(0, 40);
@@ -744,11 +753,14 @@ function renderTransactions(recs) {
   }
 }
 async function refreshView() {
+  const viewBook = currentBookId;
   const recs = await getActiveBookRecords();
+  if (viewBook !== currentBookId) return;
   activeCurrencyCode = await getSetting('currencyCode', DEFAULT_CURRENCY) || DEFAULT_CURRENCY;
   const inc = recs.reduce((s, x) => s + (Number(x.moneyInMinor) || 0), 0);
   const exp = recs.reduce((s, x) => s + (Number(x.moneyOutMinor) || 0), 0);
   const sb = currentBookId ? (Number(await getSetting(`startingBalance:${currentBookId}`, 0)) || 0) : 0;
+  if (viewBook !== currentBookId) return;
   elements.incomeTotal.textContent = formatMoney(inc); elements.expenseTotal.textContent = formatMoney(exp);
   elements.balanceTotal.textContent = formatMoney(sb + inc - exp);
   elements.balanceNote.textContent = sb ? `Includes your ${formatMoney(sb)} starting balance` : 'Starting balance plus money in minus money out';
@@ -759,6 +771,7 @@ async function refreshView() {
   const unsyncedArcs = allArcs.filter(a => !a.synced);
   const allTxns = currentBookId ? await getBookTransactions(currentBookId) : [];
   const dirtyArcs = allTxns.filter(r => r.archiveGroup && (r.dirty || r.deleted)).length;
+  if (viewBook !== currentBookId) return;
   const hasSheet = !!activeBook()?.spreadsheetId;
   updateOnboarding();
   if (!books.length) setSyncStatus('No books yet', 'Tap “＋ New book” to create your first cashbook.', 'ready');
@@ -872,6 +885,65 @@ async function connectGoogle() {
   catch (e) { clearSavedToken(); setSetupStatus(e.message, true); }
   finally { elements.connectGoogle.disabled = false; await refreshView(); }
 }
+// Never link the source. Copy only after a preview and explicit consent.
+async function copyCashbook() {
+  const btn = $('copyCashbook');
+  const target = activeBook();
+  const ready = async () => {
+    if (!cryptoKey || !target || target !== activeBook() || target.spreadsheetId ||
+        (await getBookTransactions(target.id)).length || unreadableCount ||
+        (await archiveGetForBook(target.id)).length || target !== activeBook()) {
+      throw new Error('Choose an empty, unlinked book first. Use + New book if needed.');
+    }
+  };
+  btn.disabled = true;
+  let copy;
+  try {
+    if (!navigator.onLine) throw new Error('Go online to copy a Google Sheet.');
+    await ready();
+    const config = await bookConfig(target);
+    if (!config.clientId || !config.apiKey || !config.appId) throw new Error('Save your Google project details under Advanced first.');
+    await ensureSignedIn();
+    const sel = await showGoogleSheetPicker(config, accessToken);
+    if (!sel?.id) return;
+    checkSheetOwner(target, sel.id);
+    const source = { ...config, spreadsheetId: sel.id };
+    const tabs = (await readSheetTabs(source)).map(t => t.title);
+    if (!tabs.includes('Dashboard')) throw new Error('Select a Cashbook spreadsheet with a Dashboard tab.');
+    const options = tabs.filter(t => t !== PERIODS_TAB && !/dashboard/i.test(t));
+    if (!options.length) throw new Error('No transaction tab found.');
+    const tab = options.length === 1 ? options[0] : window.prompt(
+      'Type the current transaction tab name exactly. Available tabs:\n' + options.join('\n'),
+      options.find(t => t === target.name || t === 'Form responses 1') || '');
+    if (tab === null) return;
+    if (!options.includes(tab)) throw new Error('No matching tab. Check the tab name.');
+    source.responseTab = tab;
+    source.dashboardTab = 'Dashboard';
+    const ix = await ensureResponseHeader(source, true);
+    const tz = await readSpreadsheetTimeZone(source);
+    const { records } = await readResponseSheet(source, ix, tz);
+    const start = await readStartingBalance(source) ?? 0;
+    const balance = records.reduce((n, row) => n + row.moneyInMinor - row.moneyOutMinor, start);
+    const ids = new Set((await getAllTransactions()).map(row => row.id));
+    for (const row of records) {
+      if (ids.has(row.id)) throw new Error('Duplicate transaction ID. Check whether you imported this Sheet already.');
+      ids.add(row.id);
+    }
+    await ready();
+    if (!window.confirm(`Copy “${sel.name || 'Cashbook'}” into “${target.name}”?\n\n${tab} · ${records.length} entries\nOpening balance: ${formatMoney(start)}\nClosing balance: ${formatMoney(balance)}\n\nCheck these against the original. This creates a new file in My Drive and syncs only the copy. Archived tabs stay in that file. Unsynced phone entries are excluded.`)) return;
+    copy = await driveRequest('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(sel.id) + '/copy?fields=id,name', {
+      method: 'POST', body: JSON.stringify({ name: 'HisabKitab - ' + target.name, parents: ['root'] })
+    });
+    if (!copy.id || copy.id === sel.id) throw new Error('A separate copy could not be verified.');
+    await ready();
+    await updateActiveBookConfig({ spreadsheetId: copy.id, spreadsheetName: copy.name, responseTab: tab, dashboardTab: 'Dashboard' });
+    setSetupStatus('Copy linked. Check the entry count and balance after sync.');
+    await syncAll({ automatic: true });
+  } catch (e) {
+    setSetupStatus((copy?.id ? 'Check My Drive for the copy before trying again. ' : '') + e.message, true);
+  } finally { btn.disabled = false; }
+}
+
 async function chooseGoogleSheet() {
   const target = activeBook();
   if (!target) { setSetupStatus('Create a book first.', true); return; }
@@ -1069,15 +1141,16 @@ function columnName(n) { let v = n, r = ''; while (v > 0) { const rem = (v - 1) 
 function safeSheetText(v) { const t = String(v ?? ''); if (!t) return ''; return /^[=+\-@\t\r\n]/.test(t) ? `'${t}` : t; }
 async function sheetsRequest(url, opt = {}) {
   if (!accessToken || tokenExpiresAt <= Date.now() + 5000) throw new Error('Google access expired. Tap “Sync now”.');
-  const r = await fetch(url, { ...opt, headers: { Authorization: `Bearer ${accessToken}`, ...(opt.body ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) } });
-  const b = await r.json().catch(() => ({}));
-  if (!r.ok) { if (r.status === 401) clearSavedToken(); throw new Error(b.error?.message || `Sheets ${r.status}`); }
+  const r = await fetch(url, { signal: globalThis.AbortSignal?.timeout?.(30000), ...opt, headers: { Authorization: `Bearer ${accessToken}`, ...(opt.body ? { 'Content-Type': 'application/json' } : {}), ...(opt.headers || {}) } });
+  if (r.status === 401) clearSavedToken();
+  const b = await r.json();
+  if (!r.ok) { throw new Error(b.error?.message || `Sheets ${r.status}`); }
   return b;
 }
 async function readSpreadsheetTimeZone(c) { const d = await sheetsRequest(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(c.spreadsheetId)}?fields=properties.timeZone`); return d.properties?.timeZone || undefined; }
 function sheetValuesUrl(id, range, q = '') { const b = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}`; return q ? `${b}?${q}` : b; }
 function findHeaderIndex(h, p) { return h.findIndex(x => p.test(String(x || '').toLowerCase().replace(/[()]/g, ''))); }
-async function ensureResponseHeader(c) {
+async function ensureResponseHeader(c, preview = false) {
   const d = await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${quoteSheetName(c.responseTab)}!A1:Z1`, 'valueRenderOption=FORMATTED_VALUE'));
   const h = d.values?.[0] || [];
   const ti = findHeaderIndex(h, /timestamp|date\s*(and|&)\s*time/);
@@ -1088,19 +1161,20 @@ async function ensureResponseHeader(c) {
   for (const x of [ii, ei]) { const cur = String(h[x] || '').match(/\(([A-Z]{3})\)/i)?.[1]?.toUpperCase(); if (cur && cur !== c.currencyCode) throw new Error(`Sheet labeled ${cur}. App set to ${c.currencyCode}.`); }
   let idI = h.findIndex(x => String(x || '').trim().toLowerCase() === 'offline entry id');
   if (idI < 0) {
-    idI = Math.max(ti, ii, ei, ri) + 1;
-    await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${quoteSheetName(c.responseTab)}!${columnName(idI + 1)}1`, 'valueInputOption=RAW'), { method: 'PUT', body: JSON.stringify({ values: [['Offline Entry ID']] }) });
+    idI = h.length;
+    if (idI >= 26) throw new Error('No free header column for entry IDs.');
+    if (!preview) await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${quoteSheetName(c.responseTab)}!${columnName(idI + 1)}1`, 'valueInputOption=RAW'), { method: 'PUT', body: JSON.stringify({ values: [['Offline Entry ID']] }) });
     h[idI] = 'Offline Entry ID';
   }
   return { headers: h, timestampIndex: ti, incomeIndex: ii, expenseIndex: ei, remarksIndex: ri, idIndex: idI };
 }
 function isSummaryRow(r) { const l = String(r[0] ?? '').trim().toUpperCase(); return l.startsWith('TOTAL') || l.startsWith('REMAINING'); }
-function parseSheetRow(r, idx, ix, cur, tz) {
+function parseSheetRow(r, idx, ix, cur, tz, bookId) {
   const rid = String(r[ix.idIndex] || '').trim();
   const rt = r[ix.timestampIndex]; const ts = String(rt ?? '').trim();
   if (!ts && !r[ix.incomeIndex] && !r[ix.expenseIndex] && !r[ix.remarksIndex]) return null;
   if (isSummaryRow(r) || ts.toUpperCase().startsWith('TOTAL')) return null;
-  const id = rid || `sheet-row-${idx + 2}`;
+  const id = rid || `sheet-row-${bookId}-${idx + 2}`;
   let ca = null;
   if (typeof rt === 'number') ca = sheetSerialToIso(rt, tz);
   else if (ts) { const p = Date.parse(ts); ca = Number.isNaN(p) ? null : new Date(p).toISOString(); }
@@ -1110,7 +1184,7 @@ async function readResponseSheet(c, ix, tz) {
   const lastIndex = Math.max(ix.timestampIndex, ix.incomeIndex, ix.expenseIndex, ix.remarksIndex, ix.idIndex);
   const d = await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${quoteSheetName(c.responseTab)}!A2:${columnName(lastIndex + 1)}`, 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER'));
   const records = [], summaryRows = []; let lastEntryRow = 1;
-  (d.values || []).forEach((row, i) => { const rn = i + 2; if (isSummaryRow(row)) { summaryRows.push(rn); return; } const rec = parseSheetRow(row, i, ix, c.currencyCode, tz); if (rec) { records.push(rec); lastEntryRow = rn; } });
+  (d.values || []).forEach((row, i) => { const rn = i + 2; if (isSummaryRow(row)) { summaryRows.push(rn); return; } const rec = parseSheetRow(row, i, ix, c.currencyCode, tz, c.bookId); if (rec) { records.push(rec); lastEntryRow = rn; } });
   return { records, lastEntryRow, summaryRows };
 }
 async function readResponseRows(c, ix, tz) { return (await readResponseSheet(c, ix, tz)).records; }
@@ -1172,6 +1246,13 @@ async function appendPendingForBook(c, ix, remoteSheet, tz, bookId, filterFn) {
   if (rowsToUpload.length) {
     const startRow = lastEntryRow + 1, endRow = startRow + rowsToUpload.length - 1;
     await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${tab}!A${startRow}:${endColLetter}${endRow}`, 'valueInputOption=USER_ENTERED'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: rowsToUpload }) });
+    // A lost response must never cause the next retry to append the same ID twice.
+    const check = await sheetsRequest(sheetValuesUrl(c.spreadsheetId,
+      `${tab}!${columnName(ix.idIndex + 1)}${startRow}:${columnName(ix.idIndex + 1)}${endRow}`,
+      'valueRenderOption=UNFORMATTED_VALUE'));
+    if (recordsToUpdate.some((r, i) => check.values?.[i]?.[0] !== r.id)) {
+      throw new Error('Upload not confirmed. Entries are queued for retry.');
+    }
     for (const r of recordsToUpdate) await putTransaction({ ...r, syncState: 'synced' });
     lastEntryRow = endRow;
   }
@@ -1375,22 +1456,39 @@ async function syncBookToSheet(book) {
   await pruneOldArchives(book);
 }
 async function mergeSheetRecords(remote, bookId) {
-  const local = await getBookTransactions(bookId);
+  const all = await getAllTransactions();
+  if (unreadableCount) throw new Error('Some records could not be read. Sync paused to protect them.');
+  const otherIds = new Set(all.filter(x => x.bookId !== bookId).map(x => x.id));
+  if (remote.some(x => otherIds.has(x.id))) throw new Error('A transaction ID belongs to another book. Check the selected Sheet.');
+  const local = all.filter(x => x.bookId === bookId);
   const byId = new Map(local.map(r => [r.id, r]));
-  for (const rem of remote) {
-    const cur = byId.get(rem.id);
+  for (let rem of remote) {
+    let cur = byId.get(rem.id);
+    if (!cur && rem.source === 'sheet') {
+      const legacy = byId.get(rem.id.replace(`sheet-row-${bookId}-`, 'sheet-row-'));
+      if (legacy?.source === 'sheet') { cur = legacy; rem = { ...rem, id: legacy.id }; }
+    }
     if (cur?.syncState === 'pending') continue;
     if (cur?.archiveGroup) continue;
     await putTransaction(cur ? { ...cur, ...rem, bookId, createdAt: cur.createdAt || rem.createdAt, syncState: 'synced' } : { ...rem, bookId });
   }
 }
-async function syncAll({ automatic = false } = {}) {
+async function syncAll(options = {}) {
+  if (isSyncing) return;
+  if (!navigator.locks?.request) return runSync(options);
+  return navigator.locks.request('hisabkitab:sheet-writer', { ifAvailable: true }, lock => {
+    if (lock) return runSync(options);
+    if (!options.automatic) setSyncStatus('Sync in progress', 'Another tab is syncing. Pending changes will retry.', 'pending');
+  });
+}
+async function runSync({ automatic = false } = {}) {
   if (isSyncing) return;
   if (!cryptoKey) return;
   if (!navigator.onLine) { setSyncStatus('Saved offline', 'Your entries are queued on this device.', 'offline'); return; }
   if (!tokenIsValid()) { setSyncStatus('Sign-in needed', 'Tap “Sync now” to sign in.', 'pending'); return; }
   isSyncing = true; elements.syncNow.disabled = true;
   const originalBookId = currentBookId;
+  let failure;
   try {
     const allRecs = await getAllTransactions();
     const allArcs = await getSetting(ARCHIVES_KEY, []);
@@ -1425,7 +1523,7 @@ async function syncAll({ automatic = false } = {}) {
     lastSyncFinishedAt = Date.now();
     if (errors.length) {
       const msg = errors.map(e => `"${e.name}": ${e.message}`).join('; ');
-      setSyncStatus('Sync needs attention', `${msg} — you're online. Tap "Sync now" to retry.`, 'error');
+      failure = msg;
       announce('Some syncs failed. Check status.');
     } else if (targets.length === 0) {
       setSyncStatus('Saved on this device', 'No book has a Google Sheet yet.', 'ready');
@@ -1434,6 +1532,7 @@ async function syncAll({ automatic = false } = {}) {
     }
   } finally {
     isSyncing = false; elements.syncNow.disabled = false; await refreshView();
+    if (failure && navigator.onLine) setSyncStatus('Sync needs attention', failure, 'error');
   }
 }
 async function autoSync() {
@@ -1733,6 +1832,7 @@ function bindBookEvents() {
 }
 
 function bindEvents() {
+  $('copyCashbook').addEventListener('click', copyCashbook);
   elements.biometricBtn.addEventListener('click', async () => {
     elements.lockError.textContent = 'Waiting for Face ID / fingerprint…';
     const ok = await authenticateWithBiometrics();

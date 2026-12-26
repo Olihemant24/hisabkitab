@@ -60,7 +60,7 @@
       </section>
 
       <section class="onboarding-card" id="onboardingCard" hidden aria-labelledby="onboardingTitle">
-        <p class="eyebrow">GET STARTED · ABOUT 1 MINUTE</p>
+        <p class="eyebrow">OPTIONAL BACKUP</p>
         <h2 id="onboardingTitle">Keep a backup in your own Google Sheet</h2>
         <p class="onboarding-copy">HisabKitab already works offline on this device. Connect Google if you also want every entry saved in a spreadsheet that only you own, so you can view synced entries on a computer. Keep the app open and unlocked when reconnecting. Google may ask you to sign in again.</p>
         <ol class="onboarding-steps">
@@ -155,6 +155,11 @@
       <details class="settings-panel" id="settingsPanel">
         <summary class="settings-summary"><span>Google Sheet &amp; settings</span><span class="summary-chevron" aria-hidden="true">⌄</span></summary>
         <div class="settings-content">
+          <details class="developer-settings">
+            <summary>Move from My Cashbook</summary>
+            <p class="dev-intro">First sync your old app. Start with an empty book here and check the preview against the original. HisabKitab will use a separate copy in your Drive. Repeat for each book.</p>
+            <button id="copyCashbook" class="secondary-button" type="button">Preview a Cashbook Sheet</button>
+          </details>
           <p class="settings-intro">Entries are always saved on this device first. When your Google Sheet is connected they are also copied there. <a id="openSheetLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Open my Google Sheet ↗</a></p>
           <div class="settings-fields">
             <label class="field">
@@ -169,7 +174,7 @@
             <h3 style="margin: 0 0 6px 0; font-size: 14px; color: #202b27;">Security &amp; Locking</h3>
             <p id="securityStatus" class="dev-intro" style="margin: 0 0 12px 0;">Checking…</p>
             <label style="display: flex; gap: 10px; align-items: center; margin-bottom: 10px; cursor: pointer;"><input type="checkbox" id="biometricToggle"><span>Unlock with Face ID / Touch ID / fingerprint</span></label>
-            <label class="field" style="margin: 12px 0; max-width: 360px;"><span>Master password <small>optional · min 10 characters</small></span><input id="passwordInput" type="password" autocomplete="new-password" placeholder="Set or change your password" style="height: 42px; padding: 0 11px; font-size: 11px; font-weight: 500;"></label>
+            <label class="field" style="margin: 12px 0; max-width: 360px;"><span>Master password <small>optional · min 4 characters</small></span><input id="passwordInput" type="password" autocomplete="new-password" placeholder="Set or change your password" style="height: 42px; padding: 0 11px; font-size: 11px; font-weight: 500;"></label>
             <div class="settings-actions" style="margin: 10px 0; justify-content: flex-start;">
               <button class="secondary-button" id="setPasswordBtn" type="button">Set / change password</button>
               <button class="secondary-button" id="removePasswordBtn" type="button">Remove password</button>
@@ -195,7 +200,7 @@
           <div class="privacy-note"><span aria-hidden="true">▣</span><span>Your records stay in your own Google Drive. The app can only open the Sheet it created or one you picked. You can remove its access any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">your Google Account permissions</a>.</span></div>
           <div class="settings-actions">
             <button class="secondary-button" id="saveSettings" type="button">Save settings</button>
-            <button class="secondary-button" id="chooseGoogleSheet" type="button">Pick another Sheet</button>
+            <button class="secondary-button" id="chooseGoogleSheet" type="button">Link a Sheet directly</button>
             <button class="secondary-button" id="createNewSheet" type="button">Create a new Sheet</button>
             <button class="primary-button" id="connectGoogle" type="button">Sign in &amp; sync</button>
             <button class="secondary-button" id="signOutGoogle" type="button">Sign out</button>
