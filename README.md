@@ -17,7 +17,7 @@ An offline-first personal cashbook built as an installable Progressive Web App (
 - Unlock with **Face ID / Touch ID / fingerprint** using your browser's passkey. The password itself is never stored on the device.
 - Forgot your password? Erase this device's data, then reconnect your Google Sheet to bring back synced entries.
 
-## Trying build 44
+## Trying build 45
 
 Run `node --test tests/offline.cjs` for simulated checks. Serve this directory with `python3 -m http.server 8080 --bind 127.0.0.1` and open http://localhost:8080 on that computer. Use a separate HTTPS origin on a phone.
 
@@ -29,6 +29,8 @@ Run `node --test tests/offline.cjs` for simulated checks. Serve this directory w
 Closed or locked apps do not upload. Sync retries when the app is open, unlocked, online and authorized. Use one device to enter transactions during the pilot.
 
 ## Google Sheets connection
+
+Use **Create my cashbook Sheet** to create a new spreadsheet in My Drive with Google sign-in alone. The file and folder picker additionally requires a restricted Picker key, saved locally in Advanced settings.
 
 The app uses Google Identity Services and Google Picker with the per-file `drive.file` permission. It asks to use only the spreadsheet selected in Picker, instead of requesting access to every spreadsheet. See Google's [Drive scopes guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) and [Google Picker guide](https://developers.google.com/workspace/drive/picker/guides/web-picker?hl=en).
 
@@ -51,7 +53,7 @@ Serve the files in this folder from an HTTPS website. A service worker cannot in
 3. Open **Settings → Pages**. Under **Build and deployment**, choose **Deploy from a branch**, select `main` and `/(root)`, then save.
 4. Open the published address shown in the Pages settings once while online. Install it from the browser on each device.
 
-GitHub Pages sites are public. This source package contains no transaction data or Google credentials; keep your cashbook entries and any private keys out of the repository.
+GitHub Pages sites are public. This source package contains a public OAuth client ID and project number, but no transaction data, API key or client secret; keep your cashbook entries and any private keys out of the repository.
 
 Each device has its own local database until it syncs. Clear site data only after all entries have synced, or pending entries on that device may be lost.
 

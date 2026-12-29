@@ -90,3 +90,21 @@ test('offline launch uses the current app cache, including nested paths',async()
     assert.equal(await response.clone().text(),fs.readFileSync(path==='missing'||path.startsWith('?')?'index.html':path,'utf8'));
   }
 });
+test('new Sheet uses Google sign-in without a Picker key or folder prompt',()=>run(`
+  navigator.onLine=true;
+  let created=0, writes=0, syncs=0;
+  ensureSignedIn=async()=>{accessToken='example'};
+  askForFolder=()=>assert.fail('Picker not configured');
+  fetch=async(url,options)=>{
+    assert.equal(url,'https://sheets.googleapis.com/v4/spreadsheets');
+    assert.equal(options.headers.Authorization,'Bearer example');
+    created++; return {ok:true,json:async()=>({spreadsheetId:'new-test'})};
+  };
+  sheetsRequest=async()=>{writes++};
+  styleNewSheet=async()=>{}; announce=()=>{};syncAll=async()=>{syncs++};
+  await createSheetForBook(activeBook());
+  assert.equal(created,1,status); assert.equal(writes,2,status);
+  assert.equal(activeBook().spreadsheetId,'new-test');
+  assert.equal(syncs,1,status);
+  assert.equal(DEFAULT_API_KEY,'');
+`));

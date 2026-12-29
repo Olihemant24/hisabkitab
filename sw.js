@@ -1,5 +1,5 @@
 // Offline cache for HisabKitab. Raise the number in CACHE_NAME every time you upload new files.
-const CACHE_NAME = 'hisabkitab-shell-v30';
+const CACHE_NAME = 'hisabkitab-shell-v31';
 
 // The app cannot work offline without these. If one cannot be downloaded, the update is not installed.
 const CORE_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];

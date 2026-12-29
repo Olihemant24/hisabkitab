@@ -5,10 +5,10 @@ const STORE_SETTINGS = 'settings';
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DEFAULT_CURRENCY = 'NPR';
 const PERIODS_TAB = 'Cashbook Periods';
-const DEFAULT_CLIENT_ID = '';
+const DEFAULT_CLIENT_ID = '1017685550464-45gcteiv8h9pd7qr5d6mgv5rtlrrfrvm.apps.googleusercontent.com';
 const DEFAULT_API_KEY = '';
-const DEFAULT_APP_ID = '';
-const APP_BUILD = 44;
+const DEFAULT_APP_ID = '1017685550464';
+const APP_BUILD = 45;
 const MIN_PASSWORD_LENGTH = 4;
 const MAX_LOCAL_ARCHIVES = 5;
 
@@ -873,7 +873,7 @@ function showFolderPicker(c, token) {
 }
 async function connectGoogle() {
   const c = await loadConfigFromForm();
-  if (!c.clientId || !c.apiKey || !c.appId) { setSetupStatus('Google credentials missing.', true); elements.settingsPanel.open = true; return; }
+  if (!c.clientId) { setSetupStatus('Google credentials missing.', true); elements.settingsPanel.open = true; return; }
   if (!c.spreadsheetId) { setSetupStatus('Choose a Sheet first.', true); elements.settingsPanel.open = true; return; }
   if (!navigator.onLine) { setSetupStatus('Connect while online.', true); return; }
   try { await persistCurrencyCode(c.currencyCode); } catch (e) { setSetupStatus(e.message, true); return; }
@@ -902,7 +902,7 @@ async function copyCashbook() {
     if (!navigator.onLine) throw new Error('Go online to copy a Google Sheet.');
     await ready();
     const config = await bookConfig(target);
-    if (!config.clientId || !config.apiKey || !config.appId) throw new Error('Save your Google project details under Advanced first.');
+    if (!config.clientId || !config.apiKey || !config.appId) throw new Error('To select an existing file, save a restricted Google Picker API key under Advanced first.');
     await ensureSignedIn();
     const sel = await showGoogleSheetPicker(config, accessToken);
     if (!sel?.id) return;
@@ -948,9 +948,9 @@ async function chooseGoogleSheet() {
   const target = activeBook();
   if (!target) { setSetupStatus('Create a book first.', true); return; }
   if (!navigator.onLine) { setSetupStatus('Choose while online.', true); return; }
-  try { await ensureSignedIn(); } catch (e) { setSetupStatus(e.message, true); return; }
   const c = await loadConfigFromForm();
-  if (!c.clientId || !c.apiKey || !c.appId) { setSetupStatus('Google credentials missing.', true); elements.settingsPanel.open = true; return; }
+  if (!c.clientId || !c.apiKey || !c.appId) { setSetupStatus('To select an existing file, save a restricted Google Picker API key under Advanced first.', true); elements.settingsPanel.open = true; return; }
+  try { await ensureSignedIn(); } catch (e) { setSetupStatus(e.message, true); return; }
   try { await persistCurrencyCode(c.currencyCode); } catch (e) { setSetupStatus(e.message, true); return; }
   elements.chooseGoogleSheet.disabled = true; setSetupStatus('Opening Sheet picker…');
   try {
@@ -1044,13 +1044,13 @@ async function createSheetForBook(book, opt = {}) {
   }
   try { await ensureSignedIn(); } catch (e) { setSetupStatus(e.message, true); return; }
   const c = await loadConfigFromForm();
-  if (!c.clientId || !c.apiKey || !c.appId) { setSetupStatus('Google credentials missing.', true); return; }
+  if (!c.clientId) { setSetupStatus('Google credentials missing.', true); return; }
   const bookName = book.name;
   const sheetTitle = `${bookName} Entries`;
   const responseTab = book.responseTab || bookName;
   const dashboardTab = book.dashboardTab || 'Dashboard';
   let folderId = null;
-  if (askFolder) {
+  if (askFolder && c.apiKey && c.appId) {
     const res = await askForFolder(c, bookName + ' - HisabKitab');
     if (res === null) { setSetupStatus('Cancelled.'); return; }
     folderId = res.folderId;
