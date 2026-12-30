@@ -108,3 +108,53 @@ test('new Sheet uses Google sign-in without a Picker key or folder prompt',()=>r
   assert.equal(syncs,1,status);
   assert.equal(DEFAULT_API_KEY,'');
 `));
+test('search includes older entries and respects local midnight, direction and sync state',()=>run(`
+  const now=new Date(2026,11,30,9);
+  const [start,end]=todayBounds(now);
+  const records=Array.from({length:52},(_,i)=>({remarks:'Rice '+i,createdAt:new Date(start-i).toISOString(),moneyInMinor:100}));
+  records.push({createdAt:new Date(end-1).toISOString(),moneyOutMinor:125025,syncState:'pending'});
+  assert.equal(matchesRows(records,'rice 51','in',now).length,1);
+  assert.equal(matchesRows(records,'','today',now).length,2);
+  assert.equal(matchesRows(records,'1,250.25','out',now).length,1);
+  assert.equal(matchesRows(records,'','pending',now).length,1);
+  assert.equal(matchesRows(records,'Rice','out',now).length,0);
+`));
+test('customer payments reduce due and cannot exceed it or change cash',()=>run(`
+  elements.transactionForm.querySelector=()=>null;
+  elements.transactionForm.reset=()=>{};
+  elements.remarks.value='Rice'; newId=()=>String(rows.length); setFeedback=m=>status=m;
+  const submit=()=>createTransaction({preventDefault(){}});
+  books[1].kind='credit';currentBookId='b';
+  elements.moneyIn.value='500';elements.moneyOut.value='';await submit();
+  elements.moneyIn.value='';elements.moneyOut.value='125.50';await submit();
+  assert.equal(currentBalance,37450);
+  elements.moneyOut.value='375';await submit();
+  assert.match(status,/exceeds/);
+  assert.equal((await getBookTransactions('a')).length,0);
+  assert.equal((await getBookTransactions('b')).length,2);
+`));
+test('customer Sheet uses separate headers and dashboard and rejects cash headers',()=>run(`
+  books[0].kind='credit';
+  const config={bookId:'a',currencyCode:'NPR',responseTab:'Entries',spreadsheetId:'s'};
+  sheetsRequest=async()=>({values:[['Timestamp','Credit given (NPR)','Payment received (NPR)','Remarks']]});
+  assert.equal((await ensureResponseHeader(config,true)).expenseIndex,2);
+  await assert.rejects(ensureResponseHeader({...config,bookId:'b'},true),/Money Came In/);
+  sheetsRequest=async()=>({values:[['Timestamp','Money Came In','Money Went Out','Remarks']]});
+  await assert.rejects(ensureResponseHeader(config,true),/customer credit/);
+  assert.equal(buildDashboardValues({...config,credit:true})[4][1],'=B3-B4+B13');
+`));
+test('draft amount and direction stay with the correct book',()=>run(`
+  document.createElement=()=>({});
+  for(const id of ['moneyIn','moneyOut']) $(id).closest=()=>({});
+  for(const id of ['selectIn','selectOut']) $(id).setAttribute=()=>{};
+  $('quickNotes').replaceChildren=()=>{}; $('transactionList').replaceChildren=()=>{};
+  $('historyFilter').options=[{},{},{},{}];
+  elements.transactionForm.reset=()=>{elements.moneyOut.value=elements.moneyIn.value=elements.remarks.value=''};
+  prepareBook(); elements.moneyIn.value='200'; setDirection(true);
+  elements.remarks.value='Milk';
+  currentBookId='b';prepareBook();
+  assert.equal(elements.moneyIn.value,'');assert.equal(elements.remarks.value,'');
+  currentBookId='a';prepareBook();
+  assert.equal(elements.moneyOut.value,'200');assert.equal(elements.moneyIn.value,'');
+  assert.equal(elements.remarks.value,'Milk'); assert.equal(outgoing,true);
+`));

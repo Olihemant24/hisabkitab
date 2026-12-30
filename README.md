@@ -1,6 +1,6 @@
 # HisabKitab
 
-Business edition starting point based on Olihemant24/offline-cashbook-pwa at 713766b. This initial copy retains the personal cashbook functionality. Sales, purchases and customer credit are planned. Use a separate origin for deployment. Local records are independent, and Google sync requires your own configuration.
+Business edition starting point based on Olihemant24/offline-cashbook-pwa at 713766b. Use money in for sales and money out for purchases. Optional quick notes describe the entry. Use a separate origin for deployment. Local records are independent, and Google sync requires your own configuration.
 
 An offline-first personal cashbook built as an installable Progressive Web App (PWA). It is designed for phone and desktop browsers, stores transactions on the current device first, and can sync them to a Google Sheet when online. The selected ISO 4217 currency is configurable, so the same project can be used in different countries.
 
@@ -17,7 +17,13 @@ An offline-first personal cashbook built as an installable Progressive Web App (
 - Unlock with **Face ID / Touch ID / fingerprint** using your browser's passkey. The password itself is never stored on the device.
 - Forgot your password? Erase this device's data, then reconnect your Google Sheet to bring back synced entries.
 
-## Trying build 45
+## Shop workflow in build 46
+
+Use **New book → Customer credit (Udhar)** for one customer. Credit given increases the amount due. A payment reduces it. Record cash collected separately as money in in your shop book. For a partially paid sale, enter only the unpaid portion in Udhar. Each credit book can have its own Sheet with Credit given and Payment received columns. The period reset is unavailable for customer books so unpaid balances remain visible.
+
+The balance covers the current period including the opening balance. The two flow totals default to today on this device. **View period** shows the entire active period. Search covers all entries in that period, including those beyond the first 40. Drafts stay separate while switching books in one session. Save before closing or refreshing.
+
+## Trying build 46
 
 Run `node --test tests/offline.cjs` for simulated checks. Serve this directory with `python3 -m http.server 8080 --bind 127.0.0.1` and open http://localhost:8080 on that computer. Use a separate HTTPS origin on a phone.
 
@@ -38,7 +44,7 @@ Before connecting, configure an HTTPS origin and a Google Cloud project with the
 
 The starter settings use NPR to match the original cashbook, but the app can be set to another supported currency before the first entry. Change the currency under **Cashbook settings and Google Sheets sync**. After entries exist on a device, the app locks that device to the saved currency to protect its totals; use a separate browser profile or clear the local records only after syncing them to start a different cashbook in another currency.
 
-The app defaults to a response tab named `Form responses 1` and a dashboard tab named `Dashboard`. The response tab needs headers for Timestamp, Money Came In, Money Went Out, and Remarks. If the amount headers include a currency code such as `(USD)`, that code must match the app setting. Keep one currency per sheet so the totals remain meaningful. On first sync, after validating those headers, the app adds an `Offline Entry ID` header to the next empty column and appends cashbook rows there. It reads the starting balance from `Dashboard!B13` in the selected currency; if that cell is blank, the balance starts at zero. It does not set or change the starting balance.
+New books use a response tab named `Entries` (the first personal book uses `Form responses 1`) and a dashboard tab named `Dashboard`. The response tab needs headers for Timestamp, Money Came In, Money Went Out, and Remarks. If the amount headers include a currency code such as `(USD)`, that code must match the app setting. Keep one currency per sheet so the totals remain meaningful. On first sync, after validating those headers, the app adds an `Offline Entry ID` header to the next empty column and appends cashbook rows there. It reads the starting balance from `Dashboard!B13` in the selected currency; if that cell is blank, the balance starts at zero. It does not set or change the starting balance.
 
 Google access tokens are kept in the tab's session storage and are discarded when the tab closes. After closing the app, switching devices, or token expiry, connect Google again. If the app was closed when the network returned, queued entries sync when the app is opened and connected again.
 

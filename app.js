@@ -8,7 +8,7 @@ const PERIODS_TAB = 'Cashbook Periods';
 const DEFAULT_CLIENT_ID = '1017685550464-45gcteiv8h9pd7qr5d6mgv5rtlrrfrvm.apps.googleusercontent.com';
 const DEFAULT_API_KEY = '';
 const DEFAULT_APP_ID = '1017685550464';
-const APP_BUILD = 45;
+const APP_BUILD = 46;
 const MIN_PASSWORD_LENGTH = 4;
 const MAX_LOCAL_ARCHIVES = 5;
 
@@ -158,7 +158,7 @@ const elements = {
   transactionList: $('transactionList'), recordCount: $('recordCount'), historyFootnote: $('historyFootnote'), storageStatus: $('storageStatus'),
   settingsToggle: $('settingsToggle'), settingsPanel: $('settingsPanel'), archivePanel: $('archivePanel'), clientId: $('clientId'), apiKey: $('apiKey'), appId: $('appId'), spreadsheetInput: $('spreadsheetInput'), responseTab: $('responseTab'), dashboardTab: $('dashboardTab'),
   currencyCode: $('currencyCode'), saveSettings: $('saveSettings'), chooseGoogleSheet: $('chooseGoogleSheet'), createNewSheet: $('createNewSheet'), connectGoogle: $('connectGoogle'), setupStatus: $('setupStatus'), toast: $('toast'),
-  onboardingCard: $('onboardingCard'), switchGoogleAccount: $('switchGoogleAccount'), onboardCurrency: $('onboardCurrency'), startCreateSheet: $('startCreateSheet'), startChooseSheet: $('startChooseSheet'), onboardingStatus: $('onboardingStatus'), openSheetLink: $('openSheetLink'),
+  onboardingCard: $('onboardingCard'), switchGoogleAccount: $('switchGoogleAccount'), startCreateSheet: $('startCreateSheet'), startChooseSheet: $('startChooseSheet'), onboardingStatus: $('onboardingStatus'), openSheetLink: $('openSheetLink'),
   carryBalance: $('carryBalance'), archiveName: $('archiveName'), archiveNow: $('archiveNow'), archiveStatus: $('archiveStatus'),
   biometricToggle: $('biometricToggle'), lockNowBtn: $('lockNowBtn'), securityStatus: $('securityStatus'), passwordInput: $('passwordInput'), setPasswordBtn: $('setPasswordBtn'), removePasswordBtn: $('removePasswordBtn'), signOutGoogle: $('signOutGoogle'), resetGoogleCreds: $('resetGoogleCreds'),
   bookSelect: $('bookSelect'), newBookBtn: $('newBookBtn'), booksList: $('booksList')
@@ -270,15 +270,15 @@ async function updateActiveBookConfig(patch) {
 }
 async function switchBook(id) {
   if (!books.some(b => b.id === id) || id === currentBookId) return;
-  currentBookId = id; showBookSettings(activeBook()); await saveSetting(CURRENT_BOOK_KEY, id);
+  currentBookId = id; prepareBook(); showBookSettings(activeBook()); await saveSetting(CURRENT_BOOK_KEY, id);
   cachedConfig = await bookConfig(activeBook());
   await refreshView(); announce(`Switched to ${activeBook().name}.`);
 }
-async function createBook(name) {
+async function createBook(name, kind = 'cash') {
   const t = String(name || '').trim();
   if (!t) throw new Error('Enter a name.');
   if (books.some(b => b.name.toLowerCase() === t.toLowerCase())) throw new Error(`A book called “${t}” already exists.`);
-  const b = { id: newBookId(), name: t, spreadsheetId: '', spreadsheetName: '', responseTab: t, dashboardTab: 'Dashboard' };
+  const b = { id: newBookId(), name: t, kind, spreadsheetId: '', spreadsheetName: '', responseTab: 'Entries', dashboardTab: 'Dashboard' };
   books.push(b); await saveBooks(); await switchBook(b.id); return b;
 }
 async function deleteBook(book, opts = {}) {
@@ -286,9 +286,9 @@ async function deleteBook(book, opts = {}) {
   if (books.length <= 1) throw new Error('You need at least one book.');
   if (isSyncing) throw new Error('Wait for the current sync to finish.');
   if (deleteSheet && book.spreadsheetId && navigator.onLine && tokenIsValid()) { try { await driveDeleteFile(book.spreadsheetId); } catch (e) { console.warn(e); } }
-  if (book.id === currentBookId) { const o = books.find(b => b.id !== book.id); currentBookId = o?.id || null; showBookSettings(o); if (currentBookId) await saveSetting(CURRENT_BOOK_KEY, currentBookId); }
+  if (book.id === currentBookId) { const o = books.find(b => b.id !== book.id); currentBookId = o?.id || null; prepareBook(); showBookSettings(o); if (currentBookId) await saveSetting(CURRENT_BOOK_KEY, currentBookId); }
   for (const r of await getBookTransactions(book.id)) await deleteTransaction(r.id);
-  books = books.filter(b => b.id !== book.id); await saveBooks();
+  drafts.delete(book.id); books = books.filter(b => b.id !== book.id); await saveBooks();
   await deleteSetting(`startingBalance:${book.id}`); await deleteSetting(`periodStart:${book.id}`);
   const arcs = await getSetting(ARCHIVES_KEY, []);
   await saveSetting(ARCHIVES_KEY, arcs.filter(a => a.bookId !== book.id));
@@ -585,7 +585,7 @@ function renderBookSwitcher() {
   const cur = Array.from(s.options).map(o => o.value);
   const want = books.map(b => b.id);
   const match = cur.length === want.length && cur.every((id, i) => id === want[i]);
-  const namesChanged = books.some((b, i) => { const o = s.options[i]; return !o || o.textContent !== (b.spreadsheetId ? `${b.name} ✓` : b.name); });
+  const namesChanged = books.some((b, i) => { const o = s.options[i]; return !o || o.textContent !== (bookTitle(b)); });
   if (match && !namesChanged) { if (currentBookId) s.value = currentBookId; return; }
   s.replaceChildren();
   if (!books.length) {
@@ -593,7 +593,7 @@ function renderBookSwitcher() {
   }
   s.disabled = false;
   const had = document.activeElement === s;
-  for (const b of books) { const o = document.createElement('option'); o.value = b.id; o.textContent = b.spreadsheetId ? `${b.name} ✓` : b.name; if (b.id === currentBookId) o.selected = true; s.append(o); }
+  for (const b of books) { const o = document.createElement('option'); o.value = b.id; o.textContent = bookTitle(b); if (b.id === currentBookId) o.selected = true; s.append(o); }
   if (had) s.focus();
 }
 function renderBooksList() {
@@ -608,7 +608,7 @@ function renderBooksList() {
   for (const book of books) {
     const row = document.createElement('div'); row.className = 'books-list-row';
     const nm = document.createElement('span'); nm.className = 'books-list-name';
-    nm.textContent = book.name + (book.spreadsheetId ? ' ✓' : ' — no Sheet');
+    nm.textContent = bookTitle(book);
     nm.title = book.spreadsheetId ? (book.spreadsheetName || book.spreadsheetId) : 'No Google Sheet yet';
     nm.style.cssText = 'flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
     row.append(nm);
@@ -622,7 +622,7 @@ function renderBooksList() {
       if (book.spreadsheetId) {
         items.push({ label: 'Open in Google Sheets', onClick: () => window.open(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(book.spreadsheetId)}/edit`, '_blank', 'noopener') });
         items.push({ label: 'Archives…', onClick: () => openArchivesModal(book) });
-        items.push({ label: 'Archive this book', onClick: async () => { if (book.id !== currentBookId) await switchBook(book.id); await archiveAndStartFresh(); } });
+        if (!isCredit(book)) items.push({ label: 'Archive this book', onClick: async () => { if (book.id !== currentBookId) await switchBook(book.id); await archiveAndStartFresh(); } });
         items.push({ divider: true });
       } else {
         items.push({ label: 'Create a Sheet for this book', onClick: async () => { const w = book.id === currentBookId; if (!w) await switchBook(book.id); try { await createSheetForBook(book); } finally { if (!w) await switchBook(book.id); } } });
@@ -684,10 +684,9 @@ function announce(m) { elements.toast.textContent = m; elements.toast.classList.
 function setFeedback(m, isErr = false) { elements.formFeedback.textContent = m; elements.formFeedback.classList.toggle('error', isErr); }
 function setSetupStatus(m, isErr = false) { elements.setupStatus.textContent = m; elements.setupStatus.classList.toggle('error', isErr); if (elements.onboardingStatus) { elements.onboardingStatus.textContent = m; elements.onboardingStatus.classList.toggle('error', isErr); } }
 function updateOnboarding() {
-  const any = books.some(b => b.spreadsheetId);
-  if (elements.onboardingCard) elements.onboardingCard.hidden = any;
-  if (elements.archivePanel) elements.archivePanel.hidden = !any;
   const active = activeBook()?.spreadsheetId;
+  if (elements.onboardingCard) elements.onboardingCard.hidden = !!active;
+  if (elements.archivePanel) elements.archivePanel.hidden = !active || isCredit(activeBook());
   if (elements.openSheetLink) { elements.openSheetLink.hidden = !active; if (active) elements.openSheetLink.href = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(active)}/edit`; }
 }
 function setArchiveStatus(m, isErr = false) { if (!elements.archiveStatus) return; elements.archiveStatus.textContent = m; elements.archiveStatus.classList.toggle('error', isErr); }
@@ -704,36 +703,177 @@ function setInlineErr(nearEl, msg, id) {
   err.style.display = msg ? 'block' : 'none';
 }
 
+// The two amount fields share one visible value. Keep drafts scoped to their book.
+let outgoing = false, wholePeriod = false, pageSize = 40;
+let visibleBook, currentRows = [], savingEntry = false;
+const drafts = new Map();
+const isCredit = book => book?.kind === 'credit';
+const bookTitle = b => (isCredit(b) ? 'Udhar · ' : '') + b.name + (b.spreadsheetId ? ' ✓' : '');
+function entryLabels() {
+  return isCredit(activeBook()) ? ['Credit given', 'Payment'] : ['Money in', 'Money out'];
+}
+function setDirection(out, focus = false) {
+  const [income, expense] = entryLabels();
+  const fields = [elements.moneyIn, elements.moneyOut];
+  const amount = fields[Number(outgoing)].value;
+  outgoing = out;
+  const selected = Number(out);
+  fields.forEach((field, i) => {
+    field.disabled = i !== selected;
+    field.closest('label').hidden = field.disabled;
+    field.value = field.disabled ? '' : amount;
+  });
+  $('selectIn').textContent = '↙ ' + income;
+  $('selectOut').textContent = '↗ ' + expense;
+  $('selectIn').setAttribute('aria-pressed', String(!out));
+  $('selectOut').setAttribute('aria-pressed', String(out));
+  $('saveEntry').textContent = 'Save ' + (out ? expense : income).toLowerCase();
+  const notes = isCredit(activeBook()) ? (out ? ['Cash','QR payment','Bank transfer'] : ['Goods','Opening due'])
+    : (out ? ['Stock purchase','Transport','Rent','Wages'] : ['Sale','QR sale','Payment received']);
+  $('quickNotes').replaceChildren(...notes.map(note => {
+    const button = document.createElement('button');
+    button.type = 'button'; button.textContent = note;
+    button.onclick = () => {
+      const field = elements.remarks;
+      const next = field.value.trim() ? field.value.trim() + ' · ' + note : note;
+      if (next.length <= field.maxLength) field.value = next;
+      else setFeedback('Note is too long.', true);
+    };
+    return button;
+  }));
+  setFeedback('');
+  if (focus) fields[selected].focus();
+}
+function prepareBook() {
+  if (visibleBook === currentBookId) return;
+  if (visibleBook && books.some(b => b.id === visibleBook)) {
+    drafts.set(visibleBook, {outgoing, amount: (outgoing ? elements.moneyOut : elements.moneyIn).value, note: elements.remarks.value});
+  }
+  visibleBook = currentBookId; currentBalance = 0;
+  const draft = drafts.get(visibleBook);
+  elements.transactionForm.reset();
+  elements.remarks.value = draft?.note || '';
+  (outgoing ? elements.moneyOut : elements.moneyIn).value = draft?.amount || '';
+  setDirection(draft?.outgoing || false);
+  $('searchEntries').value = ''; $('historyFilter').value = 'all';
+  $('historyFilter').options[2].textContent = entryLabels()[0];
+  $('historyFilter').options[3].textContent = entryLabels()[1];
+  elements.onboardingCard.open = elements.archivePanel.open = false;
+  $('archiveName').value = ''; $('carryBalance').checked = false;
+  setArchiveStatus(''); setSetupStatus('');
+  pageSize = 40; currentRows = []; wholePeriod = false;
+  elements.transactionList.replaceChildren();
+  elements.balanceTotal.textContent = elements.incomeTotal.textContent = elements.expenseTotal.textContent = '…';
+  elements.balanceNote.textContent = '';
+  updateOnboarding();
+  elements.transactionList.scrollTop = 0;
+}
+function todayBounds(now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const end = new Date(start); end.setDate(end.getDate()+1);
+  return [start.getTime(), end.getTime()];
+}
+function matchesRows(rows, term, filter, now = new Date()) {
+  const q = term.trim().toLowerCase();
+  const numeric = q.replace(/,/g,'');
+  const scale = numeric ? currencyScale() : 1;
+  const [start, end] = todayBounds(now);
+  return rows.filter(r => {
+    if (filter === 'today' && !(tsOf(r) >= start && tsOf(r) < end)) return false;
+    if (filter === 'pending' && r.syncState !== 'pending') return false;
+    if (filter === 'in' && !r.moneyInMinor || filter === 'out' && !r.moneyOutMinor) return false;
+    return !q || (r.remarks || '').toLowerCase().includes(q) ||
+      (numeric && [r.moneyInMinor,r.moneyOutMinor].some(v => v && String(v/scale).includes(numeric)));
+  });
+}
+function showSummary() {
+  const now = new Date();
+  const [income,expense] = entryLabels();
+  $('entryDate').textContent = now.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+  $('summaryDate').textContent = wholePeriod ? 'Current period' : 'Today';
+  $('periodToggle').textContent = wholePeriod ? 'View today' : 'View period';
+  $('periodToggle').setAttribute('aria-pressed',String(wholePeriod));
+  $('inLabel').textContent = '↙ ' + income; $('outLabel').textContent = '↗ ' + expense;
+  const rows = wholePeriod ? currentRows : matchesRows(currentRows,'','today',now);
+  elements.incomeTotal.textContent = formatMoney(rows.reduce((s,r)=>s+(Number(r.moneyInMinor)||0),0));
+  elements.expenseTotal.textContent = formatMoney(rows.reduce((s,r)=>s+(Number(r.moneyOutMinor)||0),0));
+}
+function bindLedger() {
+  $('selectIn').onclick = () => setDirection(false,true);
+  $('selectOut').onclick = () => setDirection(true,true);
+  $('periodToggle').onclick = () => { wholePeriod = !wholePeriod; showSummary(); };
+  const filter = () => { pageSize = 40; elements.transactionList.scrollTop = 0; renderTransactions(currentRows); };
+  $('searchEntries').oninput = filter;
+  $('historyFilter').onchange = filter;
+  $('showMore').onclick = () => { pageSize += 40; renderTransactions(currentRows); };
+  elements.transactionForm.oninput = () => setFeedback('');
+  let day = new Date().toDateString();
+  function updateDay() {
+    if (!cryptoKey || day === new Date().toDateString()) return;
+    day = new Date().toDateString(); showSummary(); renderTransactions(currentRows);
+  }
+  setInterval(updateDay, 30000);
+  document.addEventListener('visibilitychange',updateDay);
+}
+
 // ===== TRANSACTION ENTRY =====
 async function createTransaction(event) {
   event.preventDefault();
   if (!currentBookId) { setFeedback('Create a book first using “＋ New book” at the top.', true); return; }
   const btn = elements.transactionForm.querySelector('button[type="submit"]');
-  if (btn?.disabled) return;
+  if (btn?.disabled || savingEntry || (visibleBook && visibleBook !== currentBookId)) return;
   const inc = moneyToMinorUnits(elements.moneyIn.value), exp = moneyToMinorUnits(elements.moneyOut.value), rem = elements.remarks.value.trim();
   if (inc > 0 && exp > 0) { setFeedback('Enter money in or money out. Save separate transactions for both.', true); return; }
   if (inc <= 0 && exp <= 0) { setFeedback('Enter an amount for money in or money out.', true); return; }
+  if (![inc,exp].every(Number.isSafeInteger) || Math.max(inc,exp) > 999999999999999) {
+    setFeedback('Amount too large. Check the digits.', true); return;
+  }
   const destination = activeBook();
+  if (isCredit(destination) && exp > currentBalance) {
+    setFeedback('Payment exceeds the amount due. Check the customer and amount.', true); return;
+  }
+
   const rec = { id: newId(), bookId: currentBookId, createdAt: new Date().toISOString(), currencyCode: activeCurrencyCode, moneyInMinor: inc, moneyOutMinor: exp, remarks: rem, syncState: 'pending', source: 'local' };
+  savingEntry = true;
+  elements.transactionForm.inert = true;
   if (btn) btn.disabled = true;
   try {
     await putTransaction(rec);
   } catch (e) {
     setFeedback('Not saved. Keep this entry open and check device storage.', true);
     return;
-  } finally { if (btn) btn.disabled = false; }
-  elements.transactionForm.reset();
-  setFeedback(`Saved to ${destination.name} at ${localTimeLabel(rec)}.`);
+  } finally {
+    savingEntry = false;
+    elements.transactionForm.inert = false;
+    if (btn) btn.disabled = false;
+  }
+  drafts.delete(destination.id);
+  if (destination === activeBook()) {
+    currentBalance += inc - exp;
+    elements.transactionForm.reset();
+    if (visibleBook) {
+      $('searchEntries').value = ''; $('historyFilter').value = 'all'; pageSize = 40;
+      elements.transactionList.scrollTop = 0;
+    }
+    setFeedback(`Saved ${formatMoney(inc || exp)} to ${destination.name}.`);
+  }
   try { await refreshView(); }
   catch { setFeedback('Saved on this device. Reload to update the totals.'); }
   if (destination.spreadsheetId) void autoSync().catch(() => {});
 
 }
 function renderTransactions(recs) {
-  const vis = recs.slice().sort((a, b) => tsOf(b) - tsOf(a)).slice(0, 40);
-  elements.recordCount.textContent = `${recs.length} ${recs.length === 1 ? 'record' : 'records'}`;
+  const filtered = matchesRows(recs, $('searchEntries').value, $('historyFilter').value);
+  const vis = filtered.slice(0, pageSize);
+  $('showMore').hidden = filtered.length <= pageSize;
+  elements.recordCount.textContent = filtered.length === recs.length ? `${recs.length} ${recs.length === 1 ? 'entry' : 'entries'}` : `${filtered.length} of ${recs.length}`;
   elements.transactionList.replaceChildren();
-  if (!vis.length) { const e = document.createElement('div'); e.className = 'empty-state'; e.innerHTML = '<span class="empty-icon" aria-hidden="true">＋</span><strong>No transactions yet</strong><span>Your entries will appear here.</span>'; elements.transactionList.append(e); return; }
+  if (!vis.length) {
+    const e = document.createElement('div'); e.className = 'empty-state';
+    e.innerHTML = recs.length ? '<strong>No matching entries</strong><span>Try a different search or filter.</span>' :
+      '<svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#508675" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h28v38l-7-4-7 4-7-4-7 4Z" fill="#e1f3eb"/><path d="M17 14h14M17 21h14M17 28h6"/></svg><strong>No entries yet</strong><span>Your first entry will appear here.</span>';
+    elements.transactionList.append(e); return;
+  }
   for (const r of vis) {
     const im = Number(r.moneyInMinor) || 0, om = Number(r.moneyOutMinor) || 0;
     const kind = im && om ? 'mixed' : im ? 'income' : 'expense';
@@ -741,46 +881,53 @@ function renderTransactions(recs) {
     const main = document.createElement('div'); main.className = 'transaction-main';
     const ic = document.createElement('span'); ic.className = `transaction-icon ${kind}`; ic.setAttribute('aria-hidden', 'true'); ic.textContent = kind === 'income' ? '↙' : kind === 'expense' ? '↗' : '↔';
     const txt = document.createElement('div'); txt.className = 'transaction-text';
-    const rem = document.createElement('span'); rem.className = 'transaction-remark'; rem.textContent = r.remarks || (kind === 'income' ? 'Money came in' : kind === 'expense' ? 'Money went out' : 'Money in and out');
+    const rem = document.createElement('span'); rem.className = 'transaction-remark'; rem.textContent = r.remarks || (kind === 'income' ? entryLabels()[0] : kind === 'expense' ? entryLabels()[1] : 'Money in and out');
     const tm = document.createElement('span'); tm.className = 'transaction-time'; tm.textContent = localTimeLabel(r);
     txt.append(rem, tm); main.append(ic, txt);
     const am = document.createElement('div'); am.className = 'transaction-amounts';
     if (im) { const a = document.createElement('span'); a.className = 'in'; a.textContent = `+ ${formatMoney(im, r.currencyCode || activeCurrencyCode)}`; am.append(a); }
     if (om) { const a = document.createElement('span'); a.className = 'out'; a.textContent = `− ${formatMoney(om, r.currencyCode || activeCurrencyCode)}`; am.append(a); }
     const sy = document.createElement('small'); sy.className = `transaction-sync ${r.syncState === 'pending' ? 'pending' : ''}`;
-    sy.textContent = r.syncState === 'pending' ? 'Waiting to sync' : 'On this device and Sheet';
+    sy.textContent = !activeBook()?.spreadsheetId ? 'On device' : r.syncState === 'pending' ? 'Waiting to sync' : 'Synced';
     am.append(sy); row.append(main, am); elements.transactionList.append(row);
   }
 }
+let currentBalance = 0, viewRevision = 0;
 async function refreshView() {
+  const revision = ++viewRevision;
   const viewBook = currentBookId;
   const recs = await getActiveBookRecords();
-  if (viewBook !== currentBookId) return;
+  if (viewBook !== currentBookId || revision !== viewRevision) return;
   activeCurrencyCode = await getSetting('currencyCode', DEFAULT_CURRENCY) || DEFAULT_CURRENCY;
   const inc = recs.reduce((s, x) => s + (Number(x.moneyInMinor) || 0), 0);
   const exp = recs.reduce((s, x) => s + (Number(x.moneyOutMinor) || 0), 0);
   const sb = currentBookId ? (Number(await getSetting(`startingBalance:${currentBookId}`, 0)) || 0) : 0;
-  if (viewBook !== currentBookId) return;
-  elements.incomeTotal.textContent = formatMoney(inc); elements.expenseTotal.textContent = formatMoney(exp);
-  elements.balanceTotal.textContent = formatMoney(sb + inc - exp);
-  elements.balanceNote.textContent = sb ? `Includes your ${formatMoney(sb)} starting balance` : 'Starting balance plus money in minus money out';
-  renderTransactions(recs); renderBookSwitcher(); renderBooksList();
-  if (elements.historyFootnote) elements.historyFootnote.textContent = unreadableCount ? `${unreadableCount} saved ${unreadableCount === 1 ? 'entry' : 'entries'} could not be read on this device.` : 'This device keeps your recent records available offline.';
+  if (viewBook !== currentBookId || revision !== viewRevision) return;
+  prepareBook();
+  currentRows = recs.sort((a,b)=>tsOf(b)-tsOf(a));
+  currentBalance = sb + inc - exp;
+  const credit = isCredit(activeBook());
+  $('balanceLabel').textContent = credit ? 'Customer owes' : 'Cash balance';
+  elements.balanceTotal.textContent = formatMoney(currentBalance);
+  elements.balanceNote.textContent = credit ? 'Separate from cash · Record receipts in your cashbook too' :
+    sb ? `Includes ${formatMoney(sb)} opening balance` : 'Current period';
+  showSummary(); renderTransactions(currentRows); renderBookSwitcher(); renderBooksList();
+  if (elements.historyFootnote) elements.historyFootnote.textContent = unreadableCount ? `${unreadableCount} saved ${unreadableCount === 1 ? 'entry' : 'entries'} could not be read on this device.` : '';
   const pending = recs.filter(x => x.syncState === 'pending').length;
   const allArcs = currentBookId ? await archiveGetForBook(currentBookId) : [];
   const unsyncedArcs = allArcs.filter(a => !a.synced);
-  const allTxns = currentBookId ? await getBookTransactions(currentBookId) : [];
+  const allTxns = allArcs.length ? await getBookTransactions(viewBook) : [];
   const dirtyArcs = allTxns.filter(r => r.archiveGroup && (r.dirty || r.deleted)).length;
-  if (viewBook !== currentBookId) return;
+  if (viewBook !== currentBookId || revision !== viewRevision) return;
   const hasSheet = !!activeBook()?.spreadsheetId;
   updateOnboarding();
   if (!books.length) setSyncStatus('No books yet', 'Tap “＋ New book” to create your first cashbook.', 'ready');
+  else if (!hasSheet) setSyncStatus(navigator.onLine ? 'Saved on this device' : 'Offline · Saved on this device', '', navigator.onLine ? 'ready' : 'offline');
   else if (unsyncedArcs.length) setSyncStatus('Archive pending', `Sync while online to complete “${unsyncedArcs[0].archiveName}”.`, 'pending');
   else if (!navigator.onLine) setSyncStatus(pending ? 'Saved offline' : 'You are offline', pending ? `${pending} ${pending === 1 ? 'entry is' : 'entries are'} waiting.` : 'Your cashbook is available offline.', 'offline');
   else if (pending || dirtyArcs) setSyncStatus('Waiting to sync', `${pending + dirtyArcs} ${pending + dirtyArcs === 1 ? 'change is' : 'changes are'} saved here. ${hasSheet ? (tokenIsValid() ? 'Sync will retry automatically.' : 'Tap “Sync now” to sign in again.') : 'Connect a Google Sheet.'}`, 'pending');
-  else if (!hasSheet) setSyncStatus('Saved on this device', `“${activeBook()?.name || 'This book'}” has no Sheet yet. Open ⋯ in Settings → Books.`, 'pending');
   else if (!tokenIsValid()) setSyncStatus('Google Sheet connected', 'Everything is saved. Tap “Sync now” to refresh.', 'pending');
-  else setSyncStatus('Google Sheet connected', 'New entries sync automatically while open and online.', 'ready');
+  else setSyncStatus('Google Sheet connected', 'Auto-sync on while open.', 'ready');
 }
 
 // ===== GOOGLE AUTH =====
@@ -963,6 +1110,8 @@ async function chooseGoogleSheet() {
     c.spreadsheetId = sel.id; c.spreadsheetName = sel.name || 'Selected';
     try { const tabs = await readSheetTabs({ ...c, spreadsheetId: sel.id }); const tt = tabs.map(t => t.title); c.responseTab = tt.find(t => /form responses/i.test(t)) || tt.find(t => !/dashboard/i.test(t) && t !== PERIODS_TAB) || activeBook()?.name || 'Personal'; c.dashboardTab = tt.find(t => /dashboard/i.test(t)) || 'Dashboard'; } catch {}
     if (target !== activeBook()) { setSetupStatus('Book changed. Select the Sheet again.', true); return; }
+    await ensureResponseHeader(c, true);
+    if (target !== activeBook()) throw new Error('Book changed. Select the Sheet again.');
     await updateActiveBookConfig({ spreadsheetId: c.spreadsheetId, spreadsheetName: c.spreadsheetName, responseTab: c.responseTab, dashboardTab: c.dashboardTab });
     setSetupStatus(`Selected “${c.spreadsheetName}”. Loading history…`);
     await syncAll();
@@ -1009,6 +1158,7 @@ async function askForFolder(c, suggestedName) {
 function buildDashboardValues(c, sb = 0) {
   const t = quoteSheetName(c.responseTab);
   const m = col => `=SUMIFS(${t}!${col}:${col},${t}!A:A,">="&EOMONTH(TODAY(),-1)+1,${t}!A:A,"<"&EOMONTH(TODAY(),0)+1)`;
+  if (c.credit) return [['CUSTOMER CREDIT'], [''], ['Credit given', `=SUMIFS(${t}!B:B,${t}!A:A,">0")`], ['Payments received', `=SUMIFS(${t}!C:C,${t}!A:A,">0")`], ['Amount due', '=B3-B4+B13'], [''], ['THIS MONTH'], ['Credit given',m('B')], ['Payments received',m('C')], ['Change in amount due','=B8-B9'], [''], ['Opening amount due'], ['',sb || 0]];
   return [['MY MONEY DASHBOARD', ''], ['', ''], ['Total Money Came In', `=SUMIFS(${t}!B:B,${t}!A:A,">0")`], ['Total Money Went Out', `=SUMIFS(${t}!C:C,${t}!A:A,">0")`], ['Net money movement', '=B3-B4'], ['', ''], ['MONTHLY SUMMARY', ''], ['Money Came In This Month', m('B')], ['Money Went Out This Month', m('C')], ['Net Movement This Month', '=B8-B9'], ['', ''], ['Starting balance (set it in B13)', ''], ['', sb || 0]];
 }
 async function styleNewSheet(c, created) {
@@ -1045,7 +1195,8 @@ async function createSheetForBook(book, opt = {}) {
   try { await ensureSignedIn(); } catch (e) { setSetupStatus(e.message, true); return; }
   const c = await loadConfigFromForm();
   if (!c.clientId) { setSetupStatus('Google credentials missing.', true); return; }
-  const bookName = book.name;
+  if (c.currencyCode !== activeCurrencyCode) { setSetupStatus('Save the currency in Settings first.',true); return; }
+  const bookName = isCredit(book) ? 'Udhar - ' + book.name : book.name;
   const sheetTitle = `${bookName} Entries`;
   const responseTab = book.responseTab || bookName;
   const dashboardTab = book.dashboardTab || 'Dashboard';
@@ -1055,7 +1206,7 @@ async function createSheetForBook(book, opt = {}) {
     if (res === null) { setSetupStatus('Cancelled.'); return; }
     folderId = res.folderId;
   }
-  elements.createNewSheet.disabled = true; elements.chooseGoogleSheet.disabled = true;
+  elements.startCreateSheet.disabled = true; elements.createNewSheet.disabled = true; elements.chooseGoogleSheet.disabled = true;
   setSetupStatus(`Creating “${sheetTitle}”…`);
   let sid = null, created = null;
   try {
@@ -1067,9 +1218,9 @@ async function createSheetForBook(book, opt = {}) {
     if (!sid) throw new Error('No spreadsheet ID returned.');
     if (folderId) await moveFileToFolder(sid, folderId);
     book.spreadsheetId = sid; book.spreadsheetName = created.properties?.title || sheetTitle; book.responseTab = responseTab; book.dashboardTab = dashboardTab; if (book === activeBook()) showBookSettings(book); await saveBooks();
-    const headers = ['Timestamp', `Money Came In (${c.currencyCode})`, `Money Went Out (${c.currencyCode})`, 'Remarks'];
+    const headers = isCredit(book) ? ['Timestamp', `Credit given (${c.currencyCode})`, `Payment received (${c.currencyCode})`, 'Remarks'] : ['Timestamp', `Money Came In (${c.currencyCode})`, `Money Went Out (${c.currencyCode})`, 'Remarks'];
     await sheetsRequest(sheetValuesUrl(sid, `${quoteSheetName(responseTab)}!A1:D1`, 'valueInputOption=RAW'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: [headers] }) });
-    await sheetsRequest(sheetValuesUrl(sid, `${quoteSheetName(dashboardTab)}!A1:B13`, 'valueInputOption=USER_ENTERED'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: buildDashboardValues({ ...c, responseTab, dashboardTab }, 0) }) });
+    await sheetsRequest(sheetValuesUrl(sid, `${quoteSheetName(dashboardTab)}!A1:B13`, 'valueInputOption=USER_ENTERED'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: buildDashboardValues({ ...c, credit: isCredit(book), responseTab, dashboardTab }, 0) }) });
     try { await styleNewSheet({ ...c, responseTab, dashboardTab, currencyCode: c.currencyCode }, created); } catch {}
     await saveSetting(`startingBalance:${book.id}`, 0);
     await saveSetting(`periodStart:${book.id}`, '');
@@ -1082,7 +1233,7 @@ async function createSheetForBook(book, opt = {}) {
     if (sid) { book.spreadsheetId = sid; book.spreadsheetName = created?.properties?.title || sheetTitle; book.responseTab = responseTab; book.dashboardTab = dashboardTab; if (book === activeBook()) showBookSettings(book); try { await saveBooks(); } catch {} setSetupStatus(`Sheet created but setup failed: ${e.message}.`, true); }
     else setSetupStatus(e.message || 'Could not create the Sheet.', true);
   }
-  finally { elements.createNewSheet.disabled = false; elements.chooseGoogleSheet.disabled = false; await refreshView(); }
+  finally { elements.startCreateSheet.disabled = false; elements.createNewSheet.disabled = false; elements.chooseGoogleSheet.disabled = false; await refreshView(); }
 }
 async function fullResetWithNewSheet() {
   if (!navigator.onLine) { setSetupStatus('Starting over needs internet.', true); return; }
@@ -1154,8 +1305,10 @@ async function ensureResponseHeader(c, preview = false) {
   const d = await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${quoteSheetName(c.responseTab)}!A1:Z1`, 'valueRenderOption=FORMATTED_VALUE'));
   const h = d.values?.[0] || [];
   const ti = findHeaderIndex(h, /timestamp|date\s*(and|&)\s*time/);
-  const ii = findHeaderIndex(h, /money\s*came\s*in/);
-  const ei = findHeaderIndex(h, /money\s*went\s*out/);
+  const credit = isCredit(books.find(b => b.id === c.bookId));
+  const ii = findHeaderIndex(h, credit ? /credit given/i : /money\s*came\s*in/);
+  const ei = findHeaderIndex(h, credit ? /payment received/i : /money\s*went\s*out/);
+  if (credit && (ii < 0 || ei < 0)) throw new Error('Select a customer credit Sheet with Credit given and Payment received columns.');
   const ri = findHeaderIndex(h, /remarks?/);
   if ([ti, ii, ei, ri].some(x => x < 0)) throw new Error(`First row of “${c.responseTab}” must include Timestamp, Money Came In, Money Went Out, Remarks.`);
   for (const x of [ii, ei]) { const cur = String(h[x] || '').match(/\(([A-Z]{3})\)/i)?.[1]?.toUpperCase(); if (cur && cur !== c.currencyCode) throw new Error(`Sheet labeled ${cur}. App set to ${c.currencyCode}.`); }
@@ -1266,7 +1419,7 @@ async function appendPendingForBook(c, ix, remoteSheet, tz, bookId, filterFn) {
     const remLine = Array(coreCols).fill('');
     remLine[ix.timestampIndex] = 'REMAINING';
     remLine[ix.incomeIndex] = `=${inCol}${totalsRow}-${outCol}${totalsRow}+N(${dashTab}!B13)`;
-    remLine[ix.remarksIndex] = 'Money in − money out + starting balance';
+    remLine[ix.remarksIndex] = isCredit(books.find(b=>b.id===bookId)) ? 'Credit given − payments + opening due' : 'Money in − money out + starting balance';
     await sheetsRequest(sheetValuesUrl(c.spreadsheetId, `${tab}!A${totalsRow}:${endColLetter}${totalsRow + 1}`, 'valueInputOption=USER_ENTERED'), { method: 'PUT', body: JSON.stringify({ majorDimension: 'ROWS', values: [totalLine, remLine] }) });
     try { await styleTotalsBlock(c, ix, totalsRow); } catch {}
     return '';
@@ -1386,6 +1539,7 @@ async function syncArchiveDeltas(book, config, arc, dirtyEntries) {
 
 // ===== ARCHIVE BUTTON =====
 async function archiveAndStartFresh() {
+  if (isCredit(activeBook())) return;
   const book = activeBook();
   if (!book?.spreadsheetId) { setArchiveStatus('Connect a Sheet first.', true); return; }
   if (isSyncing) { alert('Sync in progress. Try again in a moment.'); return; }
@@ -1544,7 +1698,10 @@ async function autoSync() {
   const hasPending = all.some(r => linked.has(r.bookId) && (r.syncState === 'pending' || r.dirty || r.deleted)) || arcs.some(a => linked.has(a.bookId) && !a.synced);
   const stale = Date.now() - lastSyncFinishedAt > 10 * 60 * 1000;
   if (!hasPending && !stale) return;
-  if (!tokenIsValid()) { setSyncStatus('Sign-in needed', 'Tap "Sync now" to sign in.', 'pending'); return; }
+  if (!tokenIsValid()) {
+    if (activeBook()?.spreadsheetId) setSyncStatus('Sign-in needed', 'Tap "Sync now" to sign in.', 'pending');
+    return;
+  }
   try { await syncAll({ automatic: true }); }
   catch (e) { setSyncStatus('Sync needs attention', `${e.message || 'Sync failed'} — you're online. Tap "Sync now" to retry.`, 'error'); }
 }
@@ -1556,7 +1713,7 @@ async function oneTapSync() {
   if (!cryptoKey) return;
   if (!navigator.onLine) { announce('You are offline. Your entries are safe on this device.'); return; }
   if (!books.some(b => b.spreadsheetId)) {
-    updateOnboarding(); elements.onboardingCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    updateOnboarding(); elements.onboardingCard.open = true; elements.onboardingCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     announce('Create or choose a Sheet for this book first.'); return;
   }
   try { await ensureSignedIn(); }
@@ -1573,7 +1730,7 @@ function showLockScreen(mode) {
   elements.forgotPasswordBtn.textContent = hp ? 'Forgot password?' : 'Can’t unlock? Erase this device';
   elements.unlockPassword.value = ''; elements.unlockBtn.textContent = 'Unlock Cashbook';
 }
-function lockApp() { cryptoKey = null; masterKeyRaw = null; clearTimeout(idleTimeout); const s = securityState(); showLockScreen(s.hasPassword && s.hasBiometrics ? 'both' : s.hasPassword ? 'password' : 'biometrics'); elements.lockMessage.textContent = s.hasPassword ? 'Enter your master password.' : 'Use Face ID / fingerprint.'; }
+function lockApp() { closeModal(); closeKebabMenu(); $('newBookDialog').close(); cryptoKey = null; masterKeyRaw = null; clearTimeout(idleTimeout); const s = securityState(); showLockScreen(s.hasPassword && s.hasBiometrics ? 'both' : s.hasPassword ? 'password' : 'biometrics'); elements.lockMessage.textContent = s.hasPassword ? 'Enter your master password.' : 'Use Face ID / fingerprint.'; }
 function resetIdleTimer() { clearTimeout(idleTimeout); if (!cryptoKey || !isProtected()) return; idleTimeout = setTimeout(() => lockApp(), 5 * 60 * 1000); }
 async function updateOfflineStatus() {
   const build = `build ${APP_BUILD}`;
@@ -1592,7 +1749,6 @@ async function startApp() {
   await loadBooks(); await loadSavedConfig();
   activeCurrencyCode = await getSetting('currencyCode', DEFAULT_CURRENCY) || DEFAULT_CURRENCY;
   loadSavedToken(); cachedConfig = await bookConfig(activeBook());
-  if (elements.onboardCurrency) elements.onboardCurrency.value = cachedConfig.currencyCode || activeCurrencyCode || DEFAULT_CURRENCY;
   renderBookSwitcher();
   await refreshView();
   if (navigator.onLine) void loadGoogleIdentity().catch(() => {});
@@ -1713,7 +1869,7 @@ async function switchGoogleAccount() {
     await refreshView();
     setSetupStatus('Ready for a new account.');
     announce('Choose your new Google account below.');
-    elements.onboardingCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    elements.onboardingCard.open = true; elements.onboardingCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (e) { setSetupStatus(e.message, true); }
 }
 
@@ -1807,13 +1963,29 @@ async function removePasswordHandler() {
 
 function bindBookEvents() {
   elements.bookSelect?.addEventListener('change', e => void switchBook(e.target.value));
-  elements.newBookBtn?.addEventListener('click', async () => {
-    const name = window.prompt('Name the new book (e.g. Home, Business):');
-    if (name === null) return;
+  bindLedger();
+  const dialog = $('newBookDialog'), form = $('newBookForm');
+  function describeBook() {
+    const credit = form.elements.kind.value === 'credit';
+    $('nameLabel').textContent = credit ? 'Customer name' : 'Book name';
+    $('bookName').placeholder = credit ? 'e.g. Sita Sharma' : 'e.g. Main shop';
+    $('bookHelp').textContent = credit ? 'One book per customer. Credit increases what they owe. Payments reduce it. Record cash received in your cashbook separately.' : 'Track cash for a shop, office or personal use.';
+  }
+  elements.newBookBtn.onclick = () => { form.reset(); describeBook(); dialog.showModal(); };
+  form.onchange = describeBook;
+  $('cancelBook').onclick = () => dialog.close();
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = $('bookName').value;
+    const kind = form.elements.kind.value;
+    const submit = form.querySelector('[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
     try {
-      const book = await createBook(name);
+      const book = await createBook(name,kind);
+      dialog.close();
       const reserved = await getSetting('reservedSheet', null);
-      if (reserved && reserved.spreadsheetId) {
+      if (kind === 'cash' && reserved && reserved.spreadsheetId) {
         checkSheetOwner(book, reserved.spreadsheetId);
         book.spreadsheetId = reserved.spreadsheetId;
         book.spreadsheetName = reserved.spreadsheetName;
@@ -1824,10 +1996,11 @@ function bindBookEvents() {
         await deleteSetting('reservedSheet');
         announce(`Created "${book.name}" — attached to your fresh Sheet.`);
       } else {
-        announce(`Created "${book.name}". Use ⋯ → Create Sheet to back it up.`);
+        announce(`Created "${book.name}". Saved on this device.`);
       }
       await refreshView();
     } catch (e) { alert(e.message || 'Could not create the book.'); }
+    finally { submit.disabled = false; }
   });
 }
 
