@@ -14,7 +14,8 @@
   </head>
   <body>
     <div id="lockScreen" style="position: fixed; inset: 0; z-index: 9999; background: #f4f7f5; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center;">
-      <div class="brand-mark" aria-hidden="true" style="margin-bottom: 20px; width: 60px; height: 60px; font-size: 28px; border-radius: 18px;">¤</div>
+      <select class="language" aria-label="Language / भाषा"><option value="en" lang="en">English</option><option value="ne" lang="ne">नेपाली</option></select>
+      <img src="./icon.svg" width="50" height="50" alt="">
       <h2 style="margin-bottom: 10px; font-family: 'Manrope', sans-serif; color: #202b27;">Welcome to HisabKitab</h2>
       <p id="lockMessage" style="color: #7d8680; font-size: 14px; max-width: 320px; margin-bottom: 24px; line-height: 1.5;">Unlock your cashbook to continue.</p>
       <form id="unlockForm" style="display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 300px;">
@@ -31,28 +32,69 @@
     <main class="app-shell" id="appShell" style="display: none;">
       <header class="topbar">
         <div class="brand-lockup"><img src="./icon.svg" width="38" height="38" alt=""><h1>HisabKitab</h1></div>
-        <div class="book-bar">
-          <label class="book-switcher"><span class="sr-only">Cashbook</span><select id="bookSelect"></select></label>
-          <button class="text-button" id="newBookBtn" type="button">＋ New book</button>
-        </div>
+        <select class="language" aria-label="Language / भाषा"><option value="en" lang="en">English</option><option value="ne" lang="ne">नेपाली</option></select>
         <button class="icon-button" id="settingsToggle" type="button" aria-expanded="false" aria-controls="settingsPanel" title="Settings" aria-label="Settings">
-          <span aria-hidden="true">⚙</span><span class="button-label">Settings</span>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h2m5 0h11"/><circle cx="9.5" cy="6" r="2.4"/><circle cx="15.5" cy="12" r="2.4"/><circle cx="7.5" cy="18" r="2.4"/></svg>
         </button>
       </header>
 
       <section class="ledger" aria-label="Book totals">
+        <div class="book-bar">
+          <select aria-label="Cashbook" id="bookSelect"></select>
+          <button id="newBookBtn" type="button">＋ New book</button>
+        </div>
         <div class="balance">
           <span id="balanceLabel">Cash balance</span>
           <strong id="balanceTotal">0</strong>
           <span id="balanceNote"></span>
         </div>
-        <div class="flows">
-          <div class="flow-top"><span id="summaryDate"></span><button type="button" id="periodToggle" aria-pressed="false">View period</button></div>
-          <div class="flow-values">
-            <div><span id="inLabel">Money in</span><strong id="incomeTotal">0</strong></div>
-            <div><span id="outLabel">Money out</span><strong id="expenseTotal">0</strong></div>
-          </div>
+        <div class="flow-values">
+          <div><span id="inLabel">Money in</span><strong id="incomeTotal">0</strong></div>
+          <div><span id="outLabel">Money out</span><strong id="expenseTotal">0</strong></div>
+          <button type="button" id="periodToggle" aria-pressed="false">Today</button>
         </div>
+      </section>
+
+      <section class="workspace">
+        <nav class="views" aria-label="Cashbook views">
+          <button type="button" id="entryHeading" aria-controls="entryPanel" aria-pressed="true">New entry</button>
+          <button type="button" id="historyHeading" aria-controls="historyPanel" aria-pressed="false">Transactions</button>
+        </nav>
+        <section class="panel entry-panel" id="entryPanel" aria-labelledby="entryHeading">
+          <form id="transactionForm" autocomplete="off">
+            <div class="directions" role="group" aria-label="Transaction type">
+              <button type="button" id="selectIn" aria-pressed="true">↙ Money in</button>
+              <button type="button" id="selectOut" aria-pressed="false">↗ Money out</button>
+            </div>
+            <div class="amount-fields">
+              <label class="field amount-field income-field"><span>Amount <small id="currencyLabelIn">(NPR)</small></span><span class="input-wrap"><input id="moneyIn" name="moneyIn" inputmode="decimal" type="text" dir="ltr" placeholder="0"></span></label>
+              <label class="field amount-field expense-field" hidden><span>Amount <small id="currencyLabelOut">(NPR)</small></span><span class="input-wrap"><input id="moneyOut" disabled name="moneyOut" inputmode="decimal" type="text" dir="ltr" placeholder="0"></span></label>
+            </div>
+            <div class="note-row">
+              <textarea id="remarks" aria-label="Note" name="remarks" rows="1" maxlength="500" placeholder="Add a note (optional)"></textarea>
+              <button id="suggest" aria-expanded="false" aria-controls="quickNotes" type="button">Quick notes</button>
+            </div>
+            <div id="quickNotes" aria-label="Suggested notes" hidden></div>
+            <button class="primary-button" id="saveEntry" type="submit">Save money in</button>
+            <p class="form-feedback" id="formFeedback" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="panel history-panel" id="historyPanel" hidden aria-labelledby="historyHeading">
+          <div class="tools">
+            <input type="search" id="searchEntries" placeholder="Search entries" aria-label="Search notes or amount" autocomplete="off">
+            <select id="historyFilter" aria-label="Filter transactions">
+              <option value="all">All entries</option><option value="today">Today</option>
+              <option value="in">Money in</option><option value="out">Money out</option><option value="pending">Unsynced</option>
+            </select>
+          </div>
+          <span id="recordCount"></span>
+          <div class="transaction-list" id="transactionList" aria-live="polite">
+            <div class="empty-state"><span class="empty-icon" aria-hidden="true">＋</span><strong>No transactions yet</strong><span>Your saved entries will appear here.</span></div>
+          </div>
+          <button class="text-button" id="showMore" type="button" hidden>Show more</button>
+          <p class="history-footnote" id="historyFootnote">This device keeps your recent records available offline.</p>
+        </section>
       </section>
 
       <div class="connection">
@@ -66,7 +108,7 @@
       </section>
 
       <details class="onboarding-card" id="onboardingCard" hidden>
-        <summary>Back up this book to Google Sheets</summary>
+        <summary>Back up to Sheets</summary>
         <p class="onboarding-copy">Create a Sheet in your Drive. Entries sync when HisabKitab is open, unlocked and online. Google may ask you to sign in again.</p>
         <div class="onboarding-actions">
           <button class="primary-button" id="startCreateSheet" type="button">Create my cashbook Sheet</button>
@@ -76,57 +118,21 @@
       </details>
 
       </div>
-      <section class="content-grid">
-        <section class="panel entry-panel" aria-labelledby="entryHeading">
-          <div class="panel-heading"><h2 id="entryHeading">New entry</h2><span id="entryDate"></span></div>
-          <form id="transactionForm" autocomplete="off">
-            <div class="directions" role="group" aria-label="Transaction type">
-              <button type="button" id="selectIn" aria-pressed="true">↙ Money in</button>
-              <button type="button" id="selectOut" aria-pressed="false">↗ Money out</button>
-            </div>
-            <div class="amount-fields">
-              <label class="field amount-field income-field"><span>Amount <small id="currencyLabelIn">(NPR)</small></span><span class="input-wrap"><input id="moneyIn" name="moneyIn" inputmode="decimal" type="number" min="0" step="0.01" placeholder="0"></span></label>
-              <label class="field amount-field expense-field" hidden><span>Amount <small id="currencyLabelOut">(NPR)</small></span><span class="input-wrap"><input id="moneyOut" disabled name="moneyOut" inputmode="decimal" type="number" min="0" step="0.01" placeholder="0"></span></label>
-            </div>
-            <label class="field"><span>Note <small>Optional</small></span><textarea id="remarks" name="remarks" rows="1" maxlength="500" placeholder="Customer, item or invoice"></textarea></label>
-            <div id="quickNotes" aria-label="Suggested notes"></div>
-            <button class="primary-button" id="saveEntry" type="submit">Save money in</button>
-            <p class="form-feedback" id="formFeedback" role="status" aria-live="polite"></p>
-          </form>
-        </section>
-
-        <section class="panel history-panel" aria-labelledby="historyHeading">
-          <div class="panel-heading history-heading">
-            <h2 id="historyHeading">Transactions</h2>
-            <span class="record-count" id="recordCount">0 records</span>
-          </div>
-          <div class="tools">
-            <input type="search" id="searchEntries" placeholder="Search entries" aria-label="Search notes or amount" autocomplete="off">
-            <select id="historyFilter" aria-label="Filter transactions">
-              <option value="all">All entries</option><option value="today">Today</option>
-              <option value="in">Money in</option><option value="out">Money out</option><option value="pending">Unsynced</option>
-            </select>
-          </div>
-          <div class="transaction-list" id="transactionList" aria-live="polite">
-            <div class="empty-state"><span class="empty-icon" aria-hidden="true">＋</span><strong>No transactions yet</strong><span>Your saved entries will appear here.</span></div>
-          </div>
-          <button class="text-button" id="showMore" type="button" hidden>Show more</button>
-          <p class="history-footnote" id="historyFootnote">This device keeps your recent records available offline.</p>
-        </section>
-      </section>
-
+      <details class="settings-panel" id="settingsPanel">
+        <summary class="settings-summary"><span>Settings</span><span class="summary-chevron" aria-hidden="true">⌄</span></summary>
+        <div class="settings-content">
       <details class="settings-panel" id="archivePanel">
         <summary class="settings-summary"><span>Start a new period</span><span class="summary-chevron" aria-hidden="true">⌄</span></summary>
         <div class="settings-content">
-          <p class="settings-intro">Saves a copy of your Sheet, moves your old entries and dashboard snapshot into archive tabs, and starts counting again from zero for this book. Keep the archive tabs: they are your records of past periods. To tidy them away, hide them instead of deleting them. Connect &amp; sync first.</p>
-          <div style="margin: 14px 0; padding: 18px; border: 2px solid rgba(47, 107, 80, 0.55); border-radius: 16px; background: rgba(47, 107, 80, 0.07);">
-            <label class="field" for="archiveName" style="display: block;">
-              <span style="display: block; font-size: 1.15rem; font-weight: 700; margin-bottom: 6px;">Name this archive</span>
-              <small style="display: block; margin-bottom: 12px;">Optional. This becomes the base name for the archive tabs in your Sheet (e.g. “October 2026” and “October 2026 - Dashboard”). Leave it empty to use the date.</small>
-              <input id="archiveName" type="text" maxlength="60" autocomplete="off" placeholder="Type the archive name here" style="width: 100%; box-sizing: border-box; min-height: 58px; padding: 14px 18px; font-size: 1.15rem; border-radius: 12px;">
+          <p class="settings-intro">Sync first. A backup and archive tabs keep the previous period. This book starts again from zero unless you carry the balance forward.</p>
+          <div>
+            <label class="field" for="archiveName">
+              <span>Name this archive</span>
+              <small>Leave blank to use the date.</small>
+              <input id="archiveName" type="text" maxlength="60" autocomplete="off" placeholder="Type the archive name here">
             </label>
           </div>
-          <label style="display: flex; gap: 10px; align-items: center; margin: 14px 0;">
+          <label class="carry">
             <input type="checkbox" id="carryBalance">
             <span>Keep my current balance as the starting balance</span>
           </label>
@@ -135,9 +141,6 @@
         </div>
       </details>
 
-      <details class="settings-panel" id="settingsPanel">
-        <summary class="settings-summary"><span>Google Sheet &amp; settings</span><span class="summary-chevron" aria-hidden="true">⌄</span></summary>
-        <div class="settings-content">
           <details class="developer-settings">
             <summary>Move from My Cashbook</summary>
             <p class="dev-intro">First sync your old app. Start with an empty book here and check the preview against the original. HisabKitab will use a separate copy in your Drive. Repeat for each book.</p>
@@ -153,17 +156,16 @@
             <label class="field"><span>Your Google Sheet</span><input id="spreadsheetInput" type="text" readonly placeholder="Not connected yet"></label>
           </div>
 
-          <div style="margin: 16px 0; padding: 16px; background: #f9f9f7; border: 1px solid #e5e4dc; border-radius: 12px;">
-            <h3 style="margin: 0 0 6px 0; font-size: 14px; color: #202b27;">Security &amp; Locking</h3>
+          <details class="developer-settings"><summary>Security &amp; Locking</summary>
             <p id="securityStatus" class="dev-intro" style="margin: 0 0 12px 0;">Checking…</p>
             <label style="display: flex; gap: 10px; align-items: center; margin-bottom: 10px; cursor: pointer;"><input type="checkbox" id="biometricToggle"><span>Unlock with Face ID / Touch ID / fingerprint</span></label>
-            <label class="field" style="margin: 12px 0; max-width: 360px;"><span>Master password <small>optional · min 4 characters</small></span><input id="passwordInput" type="password" autocomplete="new-password" placeholder="Set or change your password" style="height: 42px; padding: 0 11px; font-size: 11px; font-weight: 500;"></label>
+            <label class="field" style="margin: 12px 0; max-width: 360px;"><span>Master password <small>optional · min 4 characters</small></span><input id="passwordInput" type="password" autocomplete="new-password" placeholder="Set or change your password" ></label>
             <div class="settings-actions" style="margin: 10px 0; justify-content: flex-start;">
               <button class="secondary-button" id="setPasswordBtn" type="button">Set / change password</button>
               <button class="secondary-button" id="removePasswordBtn" type="button">Remove password</button>
             </div>
             <button class="secondary-button" id="lockNowBtn" type="button" style="width: 100%; border-color: #ba5a48; color: #ba5a48;">Lock App Now</button>
-          </div>
+          </details>
 
           <details class="developer-settings" id="devSettings">
             <summary>Advanced: Google Cloud project (developers only)</summary>
@@ -180,26 +182,27 @@
             <button class="secondary-button" id="resetGoogleCreds" type="button" style="margin-top: 10px;">Reset to app defaults</button>
           </details>
 
+          <details class="developer-settings"><summary>Google Sheets</summary>
           <div class="privacy-note"><span aria-hidden="true">▣</span><span>Your records stay in your own Google Drive. The app can only open the Sheet it created or one you picked. You can remove its access any time at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">your Google Account permissions</a>.</span></div>
           <div class="settings-actions">
-            <button class="secondary-button" id="saveSettings" type="button">Save settings</button>
+
             <button class="secondary-button" id="chooseGoogleSheet" type="button">Link a Sheet directly</button>
             <button class="secondary-button" id="createNewSheet" type="button">Create a new Sheet</button>
             <button class="primary-button" id="connectGoogle" type="button">Sign in &amp; sync</button>
             <button class="secondary-button" id="signOutGoogle" type="button">Sign out</button>
           </div>
-          <div style="margin: 14px 0; padding: 14px 16px; background: #f9f9f7; border: 1px solid #e5e4dc; border-radius: 12px;">
-            <h3 style="margin: 0 0 6px 0; font-size: 14px; color: #202b27;">Books</h3>
+          <p class="sheet-change-note">When you first sync, the app checks the existing headers and adds one “Offline Entry ID” header to the next empty column. This ID lets it safely retry without duplicating a transaction. It appends rows to your response tab and reads the starting balance from Dashboard!B13.</p>
+          </details>
+          <details class="developer-settings"><summary>Books</summary>
             <p class="dev-intro" style="margin: 0 0 10px 0;">Rename or remove a book. Removing a book erases its entries from this device, but its Google Sheet is left untouched.</p>
             <div id="booksList" class="books-list"></div>
-          </div>
-          <div style="margin: 14px 0; padding: 14px 16px; background: #f9f9f7; border: 1px solid #e5e4dc; border-radius: 12px;">
-            <h3 style="margin: 0 0 6px 0; font-size: 14px; color: #202b27;">Google account</h3>
+          </details>
+          <details class="developer-settings"><summary>Google account</summary>
             <p class="dev-intro" style="margin: 0 0 10px 0;">Want to back up to a different Google account? Your entries stay on this device and are uploaded to the new account’s Sheet. Your current Sheet is left untouched.</p>
             <button class="secondary-button" id="switchGoogleAccount" type="button">Use a different Google account</button>
-          </div>
-          <p class="setup-status" id="setupStatus" role="status" aria-live="polite">Not connected yet.</p>
-          <p class="sheet-change-note">When you first sync, the app checks the existing headers and adds one “Offline Entry ID” header to the next empty column. This ID lets it safely retry without duplicating a transaction. It appends rows to your response tab and reads the starting balance from Dashboard!B13.</p>
+          </details>
+          <p class="setup-status" id="setupStatus" role="status" aria-live="polite"></p>
+            <button class="secondary-button" id="saveSettings" type="button">Save settings</button>
         </div>
       </details>
 
@@ -219,6 +222,7 @@
       </form>
     </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./language.js" defer></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

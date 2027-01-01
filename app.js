@@ -8,7 +8,7 @@ const PERIODS_TAB = 'Cashbook Periods';
 const DEFAULT_CLIENT_ID = '1017685550464-45gcteiv8h9pd7qr5d6mgv5rtlrrfrvm.apps.googleusercontent.com';
 const DEFAULT_API_KEY = '';
 const DEFAULT_APP_ID = '1017685550464';
-const APP_BUILD = 46;
+const APP_BUILD = 47;
 const MIN_PASSWORD_LENGTH = 4;
 const MAX_LOCAL_ARCHIVES = 5;
 
@@ -124,8 +124,8 @@ function isProtected() { const s = securityState(); return s.hasPassword || s.ha
 function updateSecurityUi() {
   if (!elements.securityStatus) return;
   const s = securityState();
-  const p = [s.hasPassword ? 'Master password: ON' : 'Master password: OFF', s.hasBiometrics ? 'Face ID / fingerprint: ON' : 'Face ID / fingerprint: OFF'];
-  if (!isProtected()) p.push('This device opens without a lock.');
+  const p = ne() ? [s.hasPassword ? 'पासवर्ड चालू' : 'पासवर्ड बन्द', s.hasBiometrics ? 'बायोमेट्रिक चालू' : 'बायोमेट्रिक बन्द'] : [s.hasPassword ? 'Master password: ON' : 'Master password: OFF', s.hasBiometrics ? 'Face ID / fingerprint: ON' : 'Face ID / fingerprint: OFF'];
+  if (!isProtected()) p.push(ne() ? 'यो उपकरणमा लक छैन।' : 'This device opens without a lock.');
   elements.securityStatus.textContent = p.join('  ·  ');
   if (elements.biometricToggle) {
     elements.biometricToggle.checked = s.hasBiometrics;
@@ -272,12 +272,12 @@ async function switchBook(id) {
   if (!books.some(b => b.id === id) || id === currentBookId) return;
   currentBookId = id; prepareBook(); showBookSettings(activeBook()); await saveSetting(CURRENT_BOOK_KEY, id);
   cachedConfig = await bookConfig(activeBook());
-  await refreshView(); announce(`Switched to ${activeBook().name}.`);
+  await refreshView(); announce(ne() ? `${activeBook().name} खोलियो।` : `Switched to ${activeBook().name}.`);
 }
 async function createBook(name, kind = 'cash') {
   const t = String(name || '').trim();
   if (!t) throw new Error('Enter a name.');
-  if (books.some(b => b.name.toLowerCase() === t.toLowerCase())) throw new Error(`A book called “${t}” already exists.`);
+  if (books.some(b => b.name.toLowerCase() === t.toLowerCase())) throw new Error(ne() ? `“${t}” नामको खाता छ। अर्को नाम छान्नुहोस्।` : `A book called “${t}” already exists.`);
   const b = { id: newBookId(), name: t, kind, spreadsheetId: '', spreadsheetName: '', responseTab: 'Entries', dashboardTab: 'Dashboard' };
   books.push(b); await saveBooks(); await switchBook(b.id); return b;
 }
@@ -359,7 +359,7 @@ function openModal(title, buildContent) {
   const header = document.createElement('div');
   header.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid #e5e4dc; gap:8px;';
   const titleEl = document.createElement('h3');
-  titleEl.textContent = title;
+  titleEl.textContent = tr(title);
   titleEl.style.cssText = 'margin:0; font-size:16px; color:#202b27; font-family:\'Manrope\',sans-serif; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
   const closeBtn = document.createElement('button');
   closeBtn.textContent = '×'; closeBtn.type = 'button';
@@ -379,7 +379,7 @@ function inlineField(parent, labelText, type, value, onChange, opts = {}) {
   const wrap = document.createElement('div');
   wrap.style.cssText = 'margin-bottom:12px;';
   const lab = document.createElement('label');
-  lab.textContent = labelText;
+  lab.textContent = tr(labelText);
   lab.style.cssText = 'display:block; font-size:11px; font-weight:600; color:#4c5851; margin-bottom:4px;';
   const input = document.createElement('input');
   input.type = type; input.value = value; input.inputMode = opts.inputMode || '';
@@ -394,10 +394,10 @@ function inlineField(parent, labelText, type, value, onChange, opts = {}) {
 async function openArchivesModal(book) {
   const archives = await archiveGetForBook(book.id);
   archives.sort((a, b) => tsOf(b) - tsOf(a));
-  openModal(`Archives — ${book.name}`, (body) => {
+  openModal(ne() ? `अभिलेख — ${book.name}` : `Archives — ${book.name}`, (body) => {
     if (!archives.length) {
       const empty = document.createElement('p');
-      empty.textContent = 'No archives yet. Archive this book from the ⋯ menu to create one.';
+      empty.textContent = tr('No archives yet. Archive this book from the ⋯ menu to create one.');
       empty.style.cssText = 'color:#7d8680; font-size:13px; text-align:center; padding:24px;';
       body.append(empty); return;
     }
@@ -413,18 +413,18 @@ async function openArchivesModal(book) {
       name.style.cssText = 'font-size:13px; font-weight:600; color:#202b27; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
       const meta = document.createElement('div');
       const dateStr = new Date(arc.createdAt).toLocaleDateString();
-      let syncLabel = arc.synced ? '✓ Synced' : '● Not synced';
+      let syncLabel = arc.synced ? '✓ ' + tr('Synced') : '● ' + tr('Unsynced');
       meta.textContent = `${dateStr} · ${syncLabel}`;
       meta.style.cssText = 'font-size:11px; color:#7d8680; margin-top:2px;';
       info.append(name, meta);
       const delBtn = document.createElement('button');
-      delBtn.textContent = '⋯';
+      delBtn.textContent = tr('⋯');
       delBtn.style.cssText = 'background:none; border:0; cursor:pointer; color:#7d8680; font-size:18px; padding:4px 8px;';
       delBtn.onclick = async (e) => {
         e.stopPropagation();
         const items = [];
         items.push({ label: 'Delete locally only', onClick: async () => {
-          if (!window.confirm('Delete this archive from this device? The Sheet tab stays.')) return;
+          if (!window.confirm(ne() ? 'यस उपकरणबाट यो अभिलेख मेटाउने? सिटमा रहिरहन्छ।' : 'Delete this archive from this device? The Sheet tab stays.')) return;
           for (const t of await getBookTransactions(book.id)) if (t.archiveGroup === arc.archiveName) await deleteTransaction(t.id);
           await archiveDelete(arc.id);
           closeModal(); announce('Archive removed from device.');
@@ -432,7 +432,7 @@ async function openArchivesModal(book) {
         items.push({ label: 'Delete from Sheet too', danger: true, onClick: async () => {
           if (!arc.synced) { alert('This archive was never synced. Use “Delete locally only”.'); return; }
           if (!navigator.onLine) { alert('Deleting from Sheet requires internet.'); return; }
-          if (!window.confirm(`Delete the tab “${arc.archiveName}” from your Google Sheet? This cannot be undone.`)) return;
+          if (!window.confirm(ne() ? `गुगल सिटबाट “${arc.archiveName}” मेटाउने? यसलाई फिर्ता ल्याउन सकिँदैन।` : `Delete the tab “${arc.archiveName}” from your Google Sheet? This cannot be undone.`)) return;
           try {
             await ensureSignedIn();
             const config = await bookConfig(book);
@@ -464,7 +464,7 @@ async function openArchiveDetail(book, arc) {
   openModal(arc.archiveName, (body) => {
     if (!entries.length) {
       const p = document.createElement('p');
-      p.textContent = 'This archive has no entries.';
+      p.textContent = tr('This archive has no entries.');
       p.style.cssText = 'color:#7d8680; font-size:13px; text-align:center; padding:24px;';
       body.append(p);
     } else {
@@ -488,14 +488,14 @@ async function openArchiveDetail(book, arc) {
         amounts.style.cssText = 'font-size:11px; margin-top:2px;';
         info.append(rem, amounts);
         const editBtn = document.createElement('button');
-        editBtn.textContent = 'Edit'; editBtn.className = 'text-button';
+        editBtn.textContent = tr('Edit'); editBtn.className = 'text-button';
         editBtn.style.cssText = 'padding:5px 9px; font-size:10px; min-height:auto;';
         editBtn.onclick = () => openEntryEditor(book, arc, e);
         const delBtn = document.createElement('button');
-        delBtn.textContent = 'Delete'; delBtn.className = 'text-button';
+        delBtn.textContent = tr('Delete'); delBtn.className = 'text-button';
         delBtn.style.cssText = 'padding:5px 9px; font-size:10px; min-height:auto; color:#ba5a48;';
         delBtn.onclick = async () => {
-          if (!window.confirm('Delete this entry from the archive?')) return;
+          if (!window.confirm(ne() ? 'अभिलेखबाट यो कारोबार मेटाउने?' : 'Delete this entry from the archive?')) return;
           if (arc.synced) {
             await putTransaction({ ...e, deleted: true, dirty: true });
             announce('Entry marked for deletion. Sync to update the Sheet.');
@@ -513,7 +513,7 @@ async function openArchiveDetail(book, arc) {
     }
     const addBtn = document.createElement('button');
     addBtn.className = 'primary-button';
-    addBtn.textContent = '+ Add entry';
+    addBtn.textContent = tr('+ Add entry');
     addBtn.style.cssText = 'margin-top:16px; width:100%; padding:10px;';
     addBtn.onclick = () => openEntryEditor(book, arc, null);
     body.append(addBtn);
@@ -536,7 +536,7 @@ function openEntryEditor(book, arc, existing) {
     inlineField(body, 'Remarks', 'text', draft.remarks || '', v => draft.remarks = v);
     const saveBtn = document.createElement('button');
     saveBtn.className = 'primary-button';
-    saveBtn.textContent = 'Save';
+    saveBtn.textContent = tr('Save');
     saveBtn.style.cssText = 'width:100%; padding:10px; margin-top:12px;';
     saveBtn.onclick = async () => {
       const newEntry = {
@@ -567,7 +567,7 @@ function showKebabMenu(anchor, items) {
   for (const item of items) {
     if (item.divider) { const hr = document.createElement('div'); hr.style.cssText = 'height:1px; background:#f0efe9; margin:4px 0;'; menu.append(hr); continue; }
     const btn = document.createElement('button');
-    btn.type = 'button'; btn.textContent = item.label;
+    btn.type = 'button'; btn.textContent = tr(item.label);
     btn.style.cssText = 'display:block; width:100%; text-align:left; padding:10px 12px; border:0; background:transparent; cursor:pointer; border-radius:6px; font-size:13px; font-family:inherit;' + (item.danger ? 'color:#ba5a48;' : 'color:#202b27;');
     btn.onmouseenter = () => btn.style.background = '#f5f2ec';
     btn.onmouseleave = () => btn.style.background = 'transparent';
@@ -602,7 +602,7 @@ function renderBooksList() {
   if (!books.length) {
     const empty = document.createElement('div');
     empty.style.cssText = 'padding:16px; text-align:center; color:#7d8680; font-size:12px;';
-    empty.textContent = 'No books yet. Use “＋ New book” above to create your first one.';
+    empty.textContent = tr('No books yet. Use “＋ New book” above to create your first one.');
     list.append(empty); return;
   }
   for (const book of books) {
@@ -629,7 +629,7 @@ function renderBooksList() {
         items.push({ divider: true });
       }
       items.push({ label: 'Rename', onClick: async () => {
-        const n = window.prompt('Rename this book:', book.name);
+        const n = window.prompt(tr('Rename this book:'), book.name);
         if (n === null) return;
         try { await renameBook(book, n); renderBookSwitcher(); renderBooksList(); await refreshView(); announce(`Renamed to “${book.name}”.`); }
         catch (e) { alert(e.message); }
@@ -640,9 +640,10 @@ function renderBooksList() {
           let msg = `Delete the book “${book.name}”?\n\n• ${c} ${c === 1 ? 'entry' : 'entries'} will be erased from this device.\n`;
           if (book.spreadsheetId) msg += `• Its Sheet stays in your Drive unless you also delete it.\n`;
           msg += `\nContinue?`;
+          if (ne()) msg = `“${book.name}” खाता हटाउने? यस उपकरणबाट ${c} कारोबार मेटिनेछन्।${book.spreadsheetId ? ' गुगल सिट मेटाउन अर्को पुष्टि चाहिन्छ।' : ''}`;
           if (!window.confirm(msg)) return;
           let delSheet = false;
-          if (book.spreadsheetId) delSheet = window.confirm(`Also delete “${book.spreadsheetName || book.spreadsheetId}” from Drive?\n\nOK = delete Sheet too.\nCancel = keep Sheet, delete only local copy.`);
+          if (book.spreadsheetId) delSheet = window.confirm(ne() ? `Drive बाट “${book.spreadsheetName || book.spreadsheetId}” पनि मेटाउने? OK थिचे सिट पनि मेटिन्छ। Cancel थिचे यस उपकरणबाट मात्र मेटिन्छ।` : `Also delete “${book.spreadsheetName || book.spreadsheetId}” from Drive?\n\nOK = delete Sheet too.\nCancel = keep Sheet, delete only local copy.`);
           try { await deleteBook(book, { deleteSheet: delSheet }); renderBookSwitcher(); renderBooksList(); await refreshView(); announce(`Deleted “${book.name}”.`); }
           catch (e) { alert(e.message); }
         }});
@@ -661,11 +662,9 @@ function configureCurrency(code) {
   const n = String(code || DEFAULT_CURRENCY).trim().toUpperCase();
   const fd = currencyFractionDigits(n);
   activeCurrencyCode = n;
-  const st = 1 / (10 ** fd);
-  elements.moneyIn.step = String(st); elements.moneyOut.step = String(st);
   const ph = fd ? `0.${'0'.repeat(fd)}` : '0';
   elements.moneyIn.placeholder = ph; elements.moneyOut.placeholder = ph;
-  currencyFormatters.set(n, new Intl.NumberFormat(undefined, { style: 'currency', currency: n, minimumFractionDigits: fd, maximumFractionDigits: fd }));
+  currencyFormatters.set(n, new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: n, minimumFractionDigits: fd, maximumFractionDigits: fd }));
   $('currencyLabelIn').textContent = `(${n})`; $('currencyLabelOut').textContent = `(${n})`;
   return n;
 }
@@ -673,25 +672,25 @@ function moneyToMinorUnits(v, c = activeCurrencyCode) { const n = Number(v); ret
 function parseMoney(v, c = activeCurrencyCode) { if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * currencyScale(c)) : 0; const n = Number(String(v ?? '').replace(/,/g, '').replace(/[^\d.-]/g, '')); return Number.isFinite(n) ? Math.round(n * currencyScale(c)) : 0; }
 function formatMoney(m, c = activeCurrencyCode) {
   let f = currencyFormatters.get(c);
-  if (!f) { const fd = currencyFractionDigits(c); f = new Intl.NumberFormat(undefined, { style: 'currency', currency: c, minimumFractionDigits: fd, maximumFractionDigits: fd }); currencyFormatters.set(c, f); }
+  if (!f) { const fd = currencyFractionDigits(c); f = new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: c, minimumFractionDigits: fd, maximumFractionDigits: fd }); currencyFormatters.set(c, f); }
   return f.format((Number(m) || 0) / currencyScale(c));
 }
 function localTimeLabel(r) {
-  if (r.createdAt) { const d = new Date(r.createdAt); if (!Number.isNaN(d.getTime())) return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(d); }
+  if (r.createdAt) { const d = new Date(r.createdAt); if (!Number.isNaN(d.getTime())) return new Intl.DateTimeFormat(uiLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(d); }
   return r.sheetTimestamp || 'Saved in Google Sheets';
 }
-function announce(m) { elements.toast.textContent = m; elements.toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => elements.toast.classList.remove('show'), 3200); }
-function setFeedback(m, isErr = false) { elements.formFeedback.textContent = m; elements.formFeedback.classList.toggle('error', isErr); }
-function setSetupStatus(m, isErr = false) { elements.setupStatus.textContent = m; elements.setupStatus.classList.toggle('error', isErr); if (elements.onboardingStatus) { elements.onboardingStatus.textContent = m; elements.onboardingStatus.classList.toggle('error', isErr); } }
+function announce(m) { elements.toast.textContent = tr(m); elements.toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => elements.toast.classList.remove('show'), 3200); }
+function setFeedback(m, isErr = false) { elements.formFeedback.textContent = tr(m); elements.formFeedback.classList.toggle('error', isErr); }
+function setSetupStatus(m, isErr = false) { elements.setupStatus.textContent = tr(m); elements.setupStatus.classList.toggle('error', isErr); if (elements.onboardingStatus) { elements.onboardingStatus.textContent = tr(m); elements.onboardingStatus.classList.toggle('error', isErr); } }
 function updateOnboarding() {
   const active = activeBook()?.spreadsheetId;
   if (elements.onboardingCard) elements.onboardingCard.hidden = !!active;
   if (elements.archivePanel) elements.archivePanel.hidden = !active || isCredit(activeBook());
   if (elements.openSheetLink) { elements.openSheetLink.hidden = !active; if (active) elements.openSheetLink.href = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(active)}/edit`; }
 }
-function setArchiveStatus(m, isErr = false) { if (!elements.archiveStatus) return; elements.archiveStatus.textContent = m; elements.archiveStatus.classList.toggle('error', isErr); }
+function setArchiveStatus(m, isErr = false) { if (!elements.archiveStatus) return; elements.archiveStatus.textContent = tr(m); elements.archiveStatus.classList.toggle('error', isErr); }
 function setSyncStatus(title, msg, mode = 'ready') {
-  elements.syncTitle.textContent = title; elements.syncMessage.textContent = msg;
+  elements.syncTitle.textContent = tr(title); elements.syncMessage.textContent = tr(msg);
   elements.onlineDot.classList.toggle('offline', !navigator.onLine || mode === 'offline');
   elements.syncNow.hidden = mode !== 'pending' && mode !== 'error';
 }
@@ -708,9 +707,9 @@ let outgoing = false, wholePeriod = false, pageSize = 40;
 let visibleBook, currentRows = [], savingEntry = false;
 const drafts = new Map();
 const isCredit = book => book?.kind === 'credit';
-const bookTitle = b => (isCredit(b) ? 'Udhar · ' : '') + b.name + (b.spreadsheetId ? ' ✓' : '');
+const bookTitle = b => (isCredit(b) ? (ne() ? 'उधारो · ' : 'Udhar · ') : '') + b.name + (b.spreadsheetId ? ' ✓' : '');
 function entryLabels() {
-  return isCredit(activeBook()) ? ['Credit given', 'Payment'] : ['Money in', 'Money out'];
+  return (isCredit(activeBook()) ? ['Credit given', 'Payment'] : ['Money in', 'Money out']).map(tr);
 }
 function setDirection(out, focus = false) {
   const [income, expense] = entryLabels();
@@ -727,16 +726,16 @@ function setDirection(out, focus = false) {
   $('selectOut').textContent = '↗ ' + expense;
   $('selectIn').setAttribute('aria-pressed', String(!out));
   $('selectOut').setAttribute('aria-pressed', String(out));
-  $('saveEntry').textContent = 'Save ' + (out ? expense : income).toLowerCase();
+  $('saveEntry').textContent = ne() ? (out ? expense : income) + ' सेभ गर्नुहोस्' : 'Save ' + (out ? expense : income).toLowerCase();
   const notes = isCredit(activeBook()) ? (out ? ['Cash','QR payment','Bank transfer'] : ['Goods','Opening due'])
     : (out ? ['Stock purchase','Transport','Rent','Wages'] : ['Sale','QR sale','Payment received']);
-  $('quickNotes').replaceChildren(...notes.map(note => {
+  $('quickNotes').replaceChildren(...notes.map(tr).map(note => {
     const button = document.createElement('button');
     button.type = 'button'; button.textContent = note;
     button.onclick = () => {
       const field = elements.remarks;
       const next = field.value.trim() ? field.value.trim() + ' · ' + note : note;
-      if (next.length <= field.maxLength) field.value = next;
+      if (next.length <= field.maxLength) { field.value = next; setFeedback(''); toggleNotes(false); }
       else setFeedback('Note is too long.', true);
     };
     return button;
@@ -774,7 +773,7 @@ function todayBounds(now = new Date()) {
   return [start.getTime(), end.getTime()];
 }
 function matchesRows(rows, term, filter, now = new Date()) {
-  const q = term.trim().toLowerCase();
+  const q = latinDigits(term).trim().toLowerCase();
   const numeric = q.replace(/,/g,'');
   const scale = numeric ? currencyScale() : 1;
   const [start, end] = todayBounds(now);
@@ -782,23 +781,36 @@ function matchesRows(rows, term, filter, now = new Date()) {
     if (filter === 'today' && !(tsOf(r) >= start && tsOf(r) < end)) return false;
     if (filter === 'pending' && r.syncState !== 'pending') return false;
     if (filter === 'in' && !r.moneyInMinor || filter === 'out' && !r.moneyOutMinor) return false;
-    return !q || (r.remarks || '').toLowerCase().includes(q) ||
+    return !q || latinDigits(r.remarks || '').toLowerCase().includes(q) ||
       (numeric && [r.moneyInMinor,r.moneyOutMinor].some(v => v && String(v/scale).includes(numeric)));
   });
 }
 function showSummary() {
   const now = new Date();
   const [income,expense] = entryLabels();
-  $('entryDate').textContent = now.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
-  $('summaryDate').textContent = wholePeriod ? 'Current period' : 'Today';
-  $('periodToggle').textContent = wholePeriod ? 'View today' : 'View period';
+  $('periodToggle').textContent = tr(wholePeriod ? 'Current period' : 'Today') + ' ⇄';
+  $('periodToggle').title = tr(wholePeriod ? 'View today' : 'View period');
   $('periodToggle').setAttribute('aria-pressed',String(wholePeriod));
   $('inLabel').textContent = '↙ ' + income; $('outLabel').textContent = '↗ ' + expense;
   const rows = wholePeriod ? currentRows : matchesRows(currentRows,'','today',now);
   elements.incomeTotal.textContent = formatMoney(rows.reduce((s,r)=>s+(Number(r.moneyInMinor)||0),0));
   elements.expenseTotal.textContent = formatMoney(rows.reduce((s,r)=>s+(Number(r.moneyOutMinor)||0),0));
 }
+function showLedger(history) {
+  $('entryPanel').hidden = history;
+  $('historyPanel').hidden = !history;
+  $('entryHeading').setAttribute('aria-pressed', String(!history));
+  $('historyHeading').setAttribute('aria-pressed', String(history));
+}
+function toggleNotes(open) {
+  $('quickNotes').hidden = !open;
+  $('suggest').setAttribute('aria-expanded',String(open));
+}
 function bindLedger() {
+  $('entryHeading').onclick = () => showLedger(false);
+  $('historyHeading').onclick = () => showLedger(true);
+  $('suggest').onclick = () => toggleNotes($('quickNotes').hidden);
+
   $('selectIn').onclick = () => setDirection(false,true);
   $('selectOut').onclick = () => setDirection(true,true);
   $('periodToggle').onclick = () => { wholePeriod = !wholePeriod; showSummary(); };
@@ -817,12 +829,26 @@ function bindLedger() {
 }
 
 // ===== TRANSACTION ENTRY =====
+// Parse the amount as minor units without rounding or accepting exponents.
+function entryAmount(raw, code = activeCurrencyCode) {
+  const value = latinDigits(raw || '').trim();
+  if (!value) return 0;
+  if (!/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  const digits = currencyFractionDigits(code);
+  if (fraction.length > digits) return null;
+  return Number(whole + fraction.padEnd(digits, '0'));
+}
 async function createTransaction(event) {
   event.preventDefault();
   if (!currentBookId) { setFeedback('Create a book first using “＋ New book” at the top.', true); return; }
   const btn = elements.transactionForm.querySelector('button[type="submit"]');
   if (btn?.disabled || savingEntry || (visibleBook && visibleBook !== currentBookId)) return;
-  const inc = moneyToMinorUnits(elements.moneyIn.value), exp = moneyToMinorUnits(elements.moneyOut.value), rem = elements.remarks.value.trim();
+  const inc = entryAmount(elements.moneyIn.value), exp = entryAmount(elements.moneyOut.value), rem = elements.remarks.value.trim();
+  if (inc === null || exp === null) {
+    setFeedback(ne() ? 'रकम जाँच्नुहोस्। अङ्क र दशमलव मात्र प्रयोग गर्नुहोस्।' : 'Check the amount and decimal places. Use digits and a decimal point only.', true);
+    return;
+  }
   if (inc > 0 && exp > 0) { setFeedback('Enter money in or money out. Save separate transactions for both.', true); return; }
   if (inc <= 0 && exp <= 0) { setFeedback('Enter an amount for money in or money out.', true); return; }
   if (![inc,exp].every(Number.isSafeInteger) || Math.max(inc,exp) > 999999999999999) {
@@ -852,10 +878,11 @@ async function createTransaction(event) {
     currentBalance += inc - exp;
     elements.transactionForm.reset();
     if (visibleBook) {
+      toggleNotes(false);
       $('searchEntries').value = ''; $('historyFilter').value = 'all'; pageSize = 40;
       elements.transactionList.scrollTop = 0;
     }
-    setFeedback(`Saved ${formatMoney(inc || exp)} to ${destination.name}.`);
+    setFeedback(ne() ? `${destination.name} मा ${formatMoney(inc || exp)} सेभ भयो।` : `Saved ${formatMoney(inc || exp)} to ${destination.name}.`);
   }
   try { await refreshView(); }
   catch { setFeedback('Saved on this device. Reload to update the totals.'); }
@@ -866,12 +893,13 @@ function renderTransactions(recs) {
   const filtered = matchesRows(recs, $('searchEntries').value, $('historyFilter').value);
   const vis = filtered.slice(0, pageSize);
   $('showMore').hidden = filtered.length <= pageSize;
-  elements.recordCount.textContent = filtered.length === recs.length ? `${recs.length} ${recs.length === 1 ? 'entry' : 'entries'}` : `${filtered.length} of ${recs.length}`;
+  elements.recordCount.textContent = ne() ? `${recs.length.toLocaleString('ne-NP')} मध्ये ${filtered.length.toLocaleString('ne-NP')} कारोबार` : filtered.length === recs.length ? `${recs.length} ${recs.length === 1 ? 'entry' : 'entries'}` : `${filtered.length} of ${recs.length}`;
   elements.transactionList.replaceChildren();
   if (!vis.length) {
     const e = document.createElement('div'); e.className = 'empty-state';
     e.innerHTML = recs.length ? '<strong>No matching entries</strong><span>Try a different search or filter.</span>' :
       '<svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke="#508675" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h28v38l-7-4-7 4-7-4-7 4Z" fill="#e1f3eb"/><path d="M17 14h14M17 21h14M17 28h6"/></svg><strong>No entries yet</strong><span>Your first entry will appear here.</span>';
+    for (const el of e.querySelectorAll('strong,span')) el.textContent = tr(el.textContent);
     elements.transactionList.append(e); return;
   }
   for (const r of vis) {
@@ -888,7 +916,7 @@ function renderTransactions(recs) {
     if (im) { const a = document.createElement('span'); a.className = 'in'; a.textContent = `+ ${formatMoney(im, r.currencyCode || activeCurrencyCode)}`; am.append(a); }
     if (om) { const a = document.createElement('span'); a.className = 'out'; a.textContent = `− ${formatMoney(om, r.currencyCode || activeCurrencyCode)}`; am.append(a); }
     const sy = document.createElement('small'); sy.className = `transaction-sync ${r.syncState === 'pending' ? 'pending' : ''}`;
-    sy.textContent = !activeBook()?.spreadsheetId ? 'On device' : r.syncState === 'pending' ? 'Waiting to sync' : 'Synced';
+    sy.textContent = tr(!activeBook()?.spreadsheetId ? 'On device' : r.syncState === 'pending' ? 'Waiting to sync' : 'Synced');
     am.append(sy); row.append(main, am); elements.transactionList.append(row);
   }
 }
@@ -907,12 +935,12 @@ async function refreshView() {
   currentRows = recs.sort((a,b)=>tsOf(b)-tsOf(a));
   currentBalance = sb + inc - exp;
   const credit = isCredit(activeBook());
-  $('balanceLabel').textContent = credit ? 'Customer owes' : 'Cash balance';
+  $('balanceLabel').textContent = tr(credit ? 'Customer owes' : 'Cash balance');
   elements.balanceTotal.textContent = formatMoney(currentBalance);
-  elements.balanceNote.textContent = credit ? 'Separate from cash · Record receipts in your cashbook too' :
-    sb ? `Includes ${formatMoney(sb)} opening balance` : 'Current period';
+  elements.balanceNote.textContent = credit ? tr('Separate from cash · Record receipts in your cashbook too') :
+    sb ? (ne() ? `सुरुको मौज्दात ${formatMoney(sb)} सहित` : `Includes ${formatMoney(sb)} opening balance`) : '';
   showSummary(); renderTransactions(currentRows); renderBookSwitcher(); renderBooksList();
-  if (elements.historyFootnote) elements.historyFootnote.textContent = unreadableCount ? `${unreadableCount} saved ${unreadableCount === 1 ? 'entry' : 'entries'} could not be read on this device.` : '';
+  if (elements.historyFootnote) elements.historyFootnote.textContent = unreadableCount ? ne() ? `${unreadableCount} कारोबार पढ्न सकिएन।` : `${unreadableCount} saved ${unreadableCount === 1 ? 'entry' : 'entries'} could not be read on this device.` : '';
   const pending = recs.filter(x => x.syncState === 'pending').length;
   const allArcs = currentBookId ? await archiveGetForBook(currentBookId) : [];
   const unsyncedArcs = allArcs.filter(a => !a.synced);
@@ -923,11 +951,11 @@ async function refreshView() {
   updateOnboarding();
   if (!books.length) setSyncStatus('No books yet', 'Tap “＋ New book” to create your first cashbook.', 'ready');
   else if (!hasSheet) setSyncStatus(navigator.onLine ? 'Saved on this device' : 'Offline · Saved on this device', '', navigator.onLine ? 'ready' : 'offline');
-  else if (unsyncedArcs.length) setSyncStatus('Archive pending', `Sync while online to complete “${unsyncedArcs[0].archiveName}”.`, 'pending');
-  else if (!navigator.onLine) setSyncStatus(pending ? 'Saved offline' : 'You are offline', pending ? `${pending} ${pending === 1 ? 'entry is' : 'entries are'} waiting.` : 'Your cashbook is available offline.', 'offline');
-  else if (pending || dirtyArcs) setSyncStatus('Waiting to sync', `${pending + dirtyArcs} ${pending + dirtyArcs === 1 ? 'change is' : 'changes are'} saved here. ${hasSheet ? (tokenIsValid() ? 'Sync will retry automatically.' : 'Tap “Sync now” to sign in again.') : 'Connect a Google Sheet.'}`, 'pending');
+  else if (unsyncedArcs.length) setSyncStatus('Archive pending', ne() ? `“${unsyncedArcs[0].archiveName}” पूरा गर्न सिङ्क गर्नुहोस्।` : `Sync while online to complete “${unsyncedArcs[0].archiveName}”.`, 'pending');
+  else if (!navigator.onLine) setSyncStatus(pending ? 'Saved offline' : 'You are offline', pending ? ne() ? `${pending} कारोबार बाँकी।` : `${pending} ${pending === 1 ? 'entry is' : 'entries are'} waiting.` : 'Your cashbook is available offline.', 'offline');
+  else if (pending || dirtyArcs) setSyncStatus('Waiting to sync', ne() ? `${pending + dirtyArcs} परिवर्तन बाँकी। ${tokenIsValid() ? 'फेरि स्वतः प्रयास हुनेछ।' : 'साइन इन गर्न सिङ्क थिच्नुहोस्।'}` : `${pending + dirtyArcs} ${pending + dirtyArcs === 1 ? 'change is' : 'changes are'} saved here. ${hasSheet ? (tokenIsValid() ? 'Sync will retry automatically.' : 'Tap “Sync now” to sign in again.') : 'Connect a Google Sheet.'}`, 'pending');
   else if (!tokenIsValid()) setSyncStatus('Google Sheet connected', 'Everything is saved. Tap “Sync now” to refresh.', 'pending');
-  else setSyncStatus('Google Sheet connected', 'Auto-sync on while open.', 'ready');
+  else setSyncStatus('Google Sheet connected', '', 'ready');
 }
 
 // ===== GOOGLE AUTH =====
@@ -959,7 +987,7 @@ async function saveConfig() {
     await saveSetting('googleConfig', { ...saved, clientId: f.clientId, apiKey: f.apiKey, appId: f.appId, currencyCode: f.currencyCode });
     if (f.bookId !== activeBook()?.id) throw new Error('Book changed. Reopen settings.');
     await updateActiveBookConfig({ responseTab: f.responseTab, dashboardTab: f.dashboardTab });
-    setSetupStatus(`Settings saved for “${activeBook()?.name || 'this device'}”.`);
+    setSetupStatus(ne() ? 'सेटिङ सेभ भयो।' : `Settings saved for “${activeBook()?.name || 'this device'}”.`);
     announce('Settings saved.'); await refreshView();
   } catch (e) { setSetupStatus(e.message || 'Could not save settings.', true); }
 }
@@ -1190,7 +1218,7 @@ async function createSheetForBook(book, opt = {}) {
   const { syncAfter = true, askFolder = true } = opt;
   if (!navigator.onLine) { setSetupStatus('Creating a Sheet needs internet.', true); return; }
   if (book.spreadsheetId) {
-    if (!window.confirm(`"${book.name}" already has a Sheet. Create a new one anyway? The old Sheet stays in your Drive.`)) return;
+    if (!window.confirm(ne() ? `“${book.name}” को सिट छ। अर्को बनाउने? पुरानो सिट Drive मै रहन्छ।` : `"${book.name}" already has a Sheet. Create a new one anyway? The old Sheet stays in your Drive.`)) return;
   }
   try { await ensureSignedIn(); } catch (e) { setSetupStatus(e.message, true); return; }
   const c = await loadConfigFromForm();
@@ -1207,7 +1235,7 @@ async function createSheetForBook(book, opt = {}) {
     folderId = res.folderId;
   }
   elements.startCreateSheet.disabled = true; elements.createNewSheet.disabled = true; elements.chooseGoogleSheet.disabled = true;
-  setSetupStatus(`Creating “${sheetTitle}”…`);
+  setSetupStatus(ne() ? 'सिट बन्दै छ…' : `Creating “${sheetTitle}”…`);
   let sid = null, created = null;
   try {
     const sv = await getSetting('googleConfig', {}); await saveSetting('googleConfig', { ...sv, clientId: c.clientId, apiKey: c.apiKey, appId: c.appId, currencyCode: c.currencyCode });
@@ -1226,7 +1254,7 @@ async function createSheetForBook(book, opt = {}) {
     await saveSetting(`periodStart:${book.id}`, '');
     await refreshView();
     const pend = (await getBookTransactions(book.id)).filter(r => r.syncState === 'pending').length;
-    setSetupStatus(`Created “${book.spreadsheetName}”. ${pend > 0 ? `${pend} ${pend === 1 ? 'entry is' : 'entries are'} waiting — tap “Sync now”.` : 'Ready.'}`);
+    setSetupStatus(ne() ? 'सिट बन्यो।' : `Created “${book.spreadsheetName}”. ${pend > 0 ? `${pend} ${pend === 1 ? 'entry is' : 'entries are'} waiting — tap “Sync now”.` : 'Ready.'}`);
     announce('Sheet created.');
     if (syncAfter) await syncAll();
   } catch (e) {
@@ -1558,7 +1586,7 @@ async function archiveAndStartFresh() {
   const existingNames = new Set((await archiveGetForBook(book.id)).map(a => a.archiveName));
   let n = 1;
   while (existingNames.has(archiveName)) { n++; archiveName = `${suffix} - ${book.name} (${n})`; dashboardName = `${suffix} - Dashboard (${n})`; }
-  const proceed = window.confirm(`Archive "${book.name}" and start fresh?\n\n• Archive tab: "${archiveName}"\n• Dashboard snapshot: "${dashboardName}"\n• New period starts at: ${formatMoney(carry)}\n\n` + (navigator.onLine ? '' : 'Offline: archive will sync when you go online.') + '\n\nContinue?');
+  const proceed = window.confirm(ne() ? `“${book.name}” को पुरानो हिसाब “${archiveName}” र “${dashboardName}” मा राखेर ${formatMoney(carry)} बाट नयाँ अवधि सुरु गर्ने? ${navigator.onLine ? '' : 'इन्टरनेट जोडिएपछि सिङ्क हुनेछ।'}` : `Archive "${book.name}" and start fresh?\n\n• Archive tab: "${archiveName}"\n• Dashboard snapshot: "${dashboardName}"\n• New period starts at: ${formatMoney(carry)}\n\n` + (navigator.onLine ? '' : 'Offline: archive will sync when you go online.') + '\n\nContinue?');
   if (!proceed) { setArchiveStatus('Cancelled. Nothing was changed.'); return; }
   const nowIso = new Date().toISOString();
   for (const r of active) await putTransaction({ ...r, archiveGroup: archiveName });
@@ -1570,7 +1598,7 @@ async function archiveAndStartFresh() {
   if (navigator.onLine && tokenIsValid()) {
     setArchiveStatus('Completing archive in the Sheet…');
     await syncAll();
-    setArchiveStatus(`Archive complete. New period started at ${formatMoney(carry)}.`);
+    setArchiveStatus(ne() ? `नयाँ अवधि ${formatMoney(carry)} बाट सुरु भयो।` : `Archive complete. New period started at ${formatMoney(carry)}.`);
     announce('Archive complete.');
   } else {
     setArchiveStatus(`Archived locally. Sync while online to complete "${archiveName}".`);
@@ -1656,7 +1684,7 @@ async function runSync({ automatic = false } = {}) {
     }
     if (!automatic && noSheet.length) {
       const names = noSheet.map(x => `"${x.book.name}"`).join(', ');
-      if (window.confirm(`${noSheet.length} book${noSheet.length > 1 ? 's' : ''} need${noSheet.length === 1 ? 's' : ''} a Google Sheet: ${names}.\n\nCreate ${noSheet.length > 1 ? 'them' : 'it'} now?`)) {
+      if (window.confirm(ne() ? `यी खाताका लागि गुगल सिट बनाउने? ${names}` : `${noSheet.length} book${noSheet.length > 1 ? 's' : ''} need${noSheet.length === 1 ? 's' : ''} a Google Sheet: ${names}.\n\nCreate ${noSheet.length > 1 ? 'them' : 'it'} now?`)) {
         for (const { book } of noSheet) {
           if (book.id !== currentBookId) await switchBook(book.id);
           try { await createSheetForBook(book, { syncAfter: false, askFolder: false }); }
@@ -1670,7 +1698,7 @@ async function runSync({ automatic = false } = {}) {
     let i = 0;
     for (const book of targets) {
       i++;
-      setSyncStatus('Syncing', `Syncing ${book.name} (${i} of ${targets.length})…`, 'ready');
+      setSyncStatus('Syncing', ne() ? `${book.name} (${i}/${targets.length})` : `Syncing ${book.name} (${i} of ${targets.length})…`, 'ready');
       try { await syncBookToSheet(book); }
       catch (e) { errors.push({ name: book.name, message: e.message || 'unknown' }); }
     }
@@ -1727,20 +1755,20 @@ function showLockScreen(mode) {
   const hp = mode === 'password' || mode === 'both'; const hb = mode === 'biometrics' || mode === 'both';
   elements.unlockForm.style.display = hp ? 'flex' : 'none'; elements.biometricBtn.style.display = hb ? 'flex' : 'none';
   elements.forgotPasswordBtn.style.display = 'inline-block';
-  elements.forgotPasswordBtn.textContent = hp ? 'Forgot password?' : 'Can’t unlock? Erase this device';
-  elements.unlockPassword.value = ''; elements.unlockBtn.textContent = 'Unlock Cashbook';
+  elements.forgotPasswordBtn.textContent = tr(hp ? 'Forgot password?' : 'Can’t unlock? Erase this device');
+  elements.unlockPassword.value = ''; elements.unlockBtn.textContent = tr('Unlock Cashbook');
 }
-function lockApp() { closeModal(); closeKebabMenu(); $('newBookDialog').close(); cryptoKey = null; masterKeyRaw = null; clearTimeout(idleTimeout); const s = securityState(); showLockScreen(s.hasPassword && s.hasBiometrics ? 'both' : s.hasPassword ? 'password' : 'biometrics'); elements.lockMessage.textContent = s.hasPassword ? 'Enter your master password.' : 'Use Face ID / fingerprint.'; }
+function lockApp() { closeModal(); closeKebabMenu(); $('newBookDialog').close(); cryptoKey = null; masterKeyRaw = null; clearTimeout(idleTimeout); const s = securityState(); showLockScreen(s.hasPassword && s.hasBiometrics ? 'both' : s.hasPassword ? 'password' : 'biometrics'); elements.lockMessage.textContent = tr(s.hasPassword ? 'Enter your master password.' : 'Use Face ID / fingerprint.'); }
 function resetIdleTimer() { clearTimeout(idleTimeout); if (!cryptoKey || !isProtected()) return; idleTimeout = setTimeout(() => lockApp(), 5 * 60 * 1000); }
 async function updateOfflineStatus() {
   const build = `build ${APP_BUILD}`;
   if (!elements.storageStatus) return;
-  elements.storageStatus.textContent = `Checking offline files… · ${build}`;
-  if (!('serviceWorker' in navigator) || !('caches' in window)) { elements.storageStatus.textContent = `Offline mode is not supported · ${build}`; return; }
+  elements.storageStatus.textContent = `${tr('Checking offline files…')} · ${build}`;
+  if (!('serviceWorker' in navigator) || !('caches' in window)) { elements.storageStatus.textContent = `${tr('Offline mode is not supported')} · ${build}`; return; }
   const active = await Promise.race([navigator.serviceWorker.ready.then(() => true).catch(() => false), new Promise(r => setTimeout(() => r(false), 10000))]);
   let saved = active;
   if (active) { for (const u of ['./', './app.js', './styles.css']) { if (!(await caches.match(u, { ignoreSearch: true }))) { saved = false; break; } } }
-  elements.storageStatus.textContent = saved ? `Works offline ✓ · ${build}` : `Offline files not saved yet · ${build}`;
+  elements.storageStatus.textContent = saved ? `${tr('Works offline ✓')} · ${build}` : `${tr('Offline files not saved yet')} · ${build}`;
 }
 
 async function startApp() {
@@ -1858,7 +1886,7 @@ async function unlockWithPassword(password) {
 }
 
 async function switchGoogleAccount() {
-  if (!window.confirm('Use a different Google account?\n\n• Your current Sheet is NOT changed or deleted.\n• Your entries stay on this device.\n• This book’s entries will be uploaded to the Sheet you create or pick with the new account.\n\nContinue?')) return;
+  if (!window.confirm(ne() ? 'अर्को गुगल खाता प्रयोग गर्ने? यस खाताका कारोबार नयाँ सिटमा पठाइनेछन्। पुरानो सिट र उपकरणका कारोबार उस्तै रहनेछन्।' : 'Use a different Google account?\n\n• Your current Sheet is NOT changed or deleted.\n• Your entries stay on this device.\n• This book’s entries will be uploaded to the Sheet you create or pick with the new account.\n\nContinue?')) return;
   try {
     clearSavedToken(); localStorage.setItem(CHOOSE_ACCOUNT_KEY, '1');
     const b = activeBook();
@@ -1952,7 +1980,7 @@ async function setPasswordHandler() {
 async function removePasswordHandler() {
   if (!localStorage.getItem('hisabkitab_key_wrapped')) { setSetupStatus('No master password is set.', true); return; }
   if (!securityState().hasBiometrics) {
-    if (!window.confirm('Remove your master password?\n\nYour cashbook will then open without any lock on this device.')) return;
+    if (!window.confirm(ne() ? 'मुख्य पासवर्ड हटाउने? त्यसपछि यो उपकरणमा खाता लक बिना खुल्नेछ।' : 'Remove your master password?\n\nYour cashbook will then open without any lock on this device.')) return;
   }
   if (securityState().hasBiometrics) disableBiometrics();
   localStorage.removeItem('hisabkitab_key_wrapped'); localStorage.removeItem('hisabkitab_has_password');
@@ -1967,9 +1995,9 @@ function bindBookEvents() {
   const dialog = $('newBookDialog'), form = $('newBookForm');
   function describeBook() {
     const credit = form.elements.kind.value === 'credit';
-    $('nameLabel').textContent = credit ? 'Customer name' : 'Book name';
-    $('bookName').placeholder = credit ? 'e.g. Sita Sharma' : 'e.g. Main shop';
-    $('bookHelp').textContent = credit ? 'One book per customer. Credit increases what they owe. Payments reduce it. Record cash received in your cashbook separately.' : 'Track cash for a shop, office or personal use.';
+    $('nameLabel').textContent = tr(credit ? 'Customer name' : 'Book name');
+    $('bookName').placeholder = tr(credit ? 'e.g. Sita Sharma' : 'e.g. Main shop');
+    $('bookHelp').textContent = tr(credit ? 'One book per customer. Credit increases what they owe. Payments reduce it. Record cash received in your cashbook separately.' : 'Track cash for a shop, office or personal use.');
   }
   elements.newBookBtn.onclick = () => { form.reset(); describeBook(); dialog.showModal(); };
   form.onchange = describeBook;
@@ -1983,7 +2011,7 @@ function bindBookEvents() {
     submit.disabled = true;
     try {
       const book = await createBook(name,kind);
-      dialog.close();
+      dialog.close(); showLedger(false);
       const reserved = await getSetting('reservedSheet', null);
       if (kind === 'cash' && reserved && reserved.spreadsheetId) {
         checkSheetOwner(book, reserved.spreadsheetId);
@@ -1996,10 +2024,10 @@ function bindBookEvents() {
         await deleteSetting('reservedSheet');
         announce(`Created "${book.name}" — attached to your fresh Sheet.`);
       } else {
-        announce(`Created "${book.name}". Saved on this device.`);
+        announce(ne() ? `${book.name} खाता बन्यो।` : `Created "${book.name}". Saved on this device.`);
       }
       await refreshView();
-    } catch (e) { alert(e.message || 'Could not create the book.'); }
+    } catch (e) { alert(tr(e.message || 'Could not create the book.')); }
     finally { submit.disabled = false; }
   });
 }
@@ -2007,18 +2035,18 @@ function bindBookEvents() {
 function bindEvents() {
   $('copyCashbook').addEventListener('click', copyCashbook);
   elements.biometricBtn.addEventListener('click', async () => {
-    elements.lockError.textContent = 'Waiting for Face ID / fingerprint…';
+    elements.lockError.textContent = tr('Waiting for Face ID / fingerprint…');
     const ok = await authenticateWithBiometrics();
-    if (ok) { elements.lockError.textContent = ''; failedUnlockAttempts = 0; await startApp(); }
-    else elements.lockError.textContent = 'Face ID / fingerprint failed or was cancelled.';
+    if (ok) { elements.lockError.textContent = tr(''); failedUnlockAttempts = 0; await startApp(); }
+    else elements.lockError.textContent = tr('Face ID / fingerprint failed or was cancelled.');
   });
   elements.forgotPasswordBtn.addEventListener('click', () => void forgotPassword());
   elements.unlockForm.addEventListener('submit', async e => {
-    e.preventDefault(); elements.unlockBtn.disabled = true; elements.lockError.textContent = '';
+    e.preventDefault(); elements.unlockBtn.disabled = true; elements.lockError.textContent = tr('');
     try { await unlockWithPassword(elements.unlockPassword.value); failedUnlockAttempts = 0; }
     catch (err) {
       failedUnlockAttempts++;
-      elements.lockError.textContent = err.message || 'Failed to unlock.';
+      elements.lockError.textContent = tr(err.message || 'Failed to unlock.');
       elements.unlockPassword.value = '';
       if (failedUnlockAttempts >= 3 && !document.getElementById('diagBtn')) {
         const diagBtn = document.createElement('button');
@@ -2039,7 +2067,7 @@ function bindEvents() {
         alert('Set a master password first.\n\nWithout a password, losing your passkey could lock you out permanently.');
         return;
       }
-      if (!window.confirm('Enable Face ID / fingerprint?\n\nIf you lose this passkey, you can still unlock with your master password.')) { e.target.checked = false; return; }
+      if (!window.confirm(ne() ? 'अनुहार वा औँठाछापबाट खोल्ने सुविधा चालू गर्ने? मुख्य पासवर्डबाट पनि खोल्न सक्नुहुन्छ।' : 'Enable Face ID / fingerprint?\n\nIf you lose this passkey, you can still unlock with your master password.')) { e.target.checked = false; return; }
       try { await enableBiometrics(); e.target.checked = true; setSetupStatus('Face ID / fingerprint enabled.'); announce('Face ID / fingerprint enabled.'); }
       catch (err) { e.target.checked = false; alert(err.message || 'Could not enable Face ID / fingerprint.'); }
     } else { disableBiometrics(); setSetupStatus('Face ID / fingerprint disabled.'); announce('Face ID / fingerprint disabled.'); }
@@ -2048,7 +2076,7 @@ function bindEvents() {
   elements.setPasswordBtn?.addEventListener('click', () => void setPasswordHandler());
   elements.removePasswordBtn?.addEventListener('click', () => void removePasswordHandler());
   elements.signOutGoogle?.addEventListener('click', async () => {
-    if (!window.confirm('Sign out of Google on this app?\n\nYour entries stay on this device and your Sheet stays connected.')) return;
+    if (!window.confirm(ne() ? 'गुगलबाट साइन आउट गर्ने? कारोबार यस उपकरणमा रहन्छन् र सिट जोडिएकै रहन्छ।' : 'Sign out of Google on this app?\n\nYour entries stay on this device and your Sheet stays connected.')) return;
     clearSavedToken(); try { localStorage.setItem(CHOOSE_ACCOUNT_KEY, '1'); } catch {}
     await refreshView(); setSetupStatus('Signed out. Tap "Sign in & sync" to continue.'); announce('Signed out of Google.');
   });
@@ -2064,9 +2092,15 @@ function bindEvents() {
   elements.settingsToggle.addEventListener('click', () => {
     elements.settingsPanel.open = !elements.settingsPanel.open;
     elements.settingsToggle.setAttribute('aria-expanded', String(elements.settingsPanel.open));
-    if (elements.settingsPanel.open) elements.settingsPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (elements.settingsPanel.open) {
+      elements.settingsPanel.scrollIntoView({block:'start'});
+      elements.settingsPanel.querySelector('summary').focus({preventScroll:true});
+    }
   });
-  elements.settingsPanel.addEventListener('toggle', () => elements.settingsToggle.setAttribute('aria-expanded', String(elements.settingsPanel.open)));
+  elements.settingsPanel.addEventListener('toggle', () => {
+    elements.settingsToggle.setAttribute('aria-expanded', String(elements.settingsPanel.open));
+    if (!elements.settingsPanel.open) elements.settingsToggle.focus();
+  });
   elements.saveSettings.addEventListener('click', () => void saveConfig());
   elements.chooseGoogleSheet.addEventListener('click', () => void chooseGoogleSheet());
   elements.createNewSheet?.addEventListener('click', () => { const b = activeBook(); if (b) void createSheetForBook(b); else alert('Create a book first.'); });
@@ -2102,6 +2136,22 @@ function bindEvents() {
 
 async function initialize() {
   ['hisabkitab_bio_id', 'hisabkitab_bio_pwd', 'hisabkitab_bio_enabled'].forEach(k => localStorage.removeItem(k));
+  bindLanguage(() => {
+    currencyFormatters.clear();
+    for (const field of [elements.lockMessage, elements.lockError, elements.unlockBtn, elements.forgotPasswordBtn]) {
+      const key = Object.keys(neStrings).find(k => neStrings[k] === field.textContent);
+      field.textContent = tr(key || field.textContent);
+    }
+    if (!cryptoKey) return;
+    updateSecurityUi();
+    const feedback = elements.formFeedback.textContent;
+    const error = elements.formFeedback.classList.contains('error');
+    setDirection(outgoing);
+    if (feedback && error) setFeedback(Object.keys(neStrings).find(k => neStrings[k] === feedback) || feedback,error);
+    $('historyFilter').options[2].textContent = entryLabels()[0];
+    $('historyFilter').options[3].textContent = entryLabels()[1];
+    void refreshView(); void updateOfflineStatus();
+  });
   bindEvents();
 
   const salt = localStorage.getItem('hisabkitab_salt');
@@ -2112,7 +2162,7 @@ async function initialize() {
 
   // Detect corrupted state: pending migration but no salt = unrecoverable
   if (pending && !salt) {
-    elements.lockMessage.textContent = 'Data recovery needed — the app was interrupted during an update. Use "Forgot password" → ERASE to start fresh, then re-import from your Google Sheet.';
+    elements.lockMessage.textContent = tr('Data recovery needed — the app was interrupted during an update. Use "Forgot password" → ERASE to start fresh, then re-import from your Google Sheet.');
     showLockScreen('password');
     return;
   }
@@ -2120,12 +2170,12 @@ async function initialize() {
   const isLegacy = !!salt && !hasWrapped && !hasRaw && !hasPrf;
 
   if (isLegacy || (pending && salt)) {
-    elements.lockMessage.textContent = 'Enter your master password to unlock your encrypted cashbook.';
+    elements.lockMessage.textContent = tr('Enter your master password to unlock your encrypted cashbook.');
     showLockScreen('password');
     return;
   }
   if (hasWrapped || hasPrf) {
-    elements.lockMessage.textContent = hasWrapped ? 'Enter your master password to unlock your encrypted cashbook.' : 'Use Face ID / fingerprint to unlock your cashbook.';
+    elements.lockMessage.textContent = tr(hasWrapped ? 'Enter your master password to unlock your encrypted cashbook.' : 'Use Face ID / fingerprint to unlock your cashbook.');
     showLockScreen(hasWrapped && hasPrf ? 'both' : hasWrapped ? 'password' : 'biometrics');
     return;
   }
@@ -2141,7 +2191,7 @@ async function initialize() {
     await openDatabase();
     await saveSetting('__auth_check__', 'valid');
     await startApp();
-  } catch (err) { console.error(err); elements.lockMessage.textContent = 'Could not initialize local storage.'; }
+  } catch (err) { console.error(err); elements.lockMessage.textContent = tr('Could not initialize local storage.'); }
 }
 
 void initialize();

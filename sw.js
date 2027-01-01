@@ -1,11 +1,13 @@
 // Offline cache for HisabKitab. Raise the number in CACHE_NAME every time you upload new files.
-const CACHE_NAME = 'hisabkitab-shell-v32';
+const CACHE_NAME = 'hisabkitab-shell-v33';
 
 // The app cannot work offline without these. If one cannot be downloaded, the update is not installed.
-const CORE_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
+const CORE_FILES = ['./', './index.html', './styles.css', './language.js', './app.js', './manifest.webmanifest', './icon.svg'];
 
 // Nice to have. A missing file here never breaks offline mode.
 const OPTIONAL_FILES = [
+  './fonts/devanagari.woff',
+  './fonts/devanagari-bold.woff',
   './privacy.html',
   './fonts/dm-sans-400.woff2',
   './fonts/dm-sans-500.woff2',

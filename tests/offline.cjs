@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('app.js', 'utf8').replace('void initialize();', '');
+const source = fs.readFileSync('language.js','utf8') + '\n' + fs.readFileSync('app.js', 'utf8').replace('void initialize();', '');
 function run(code) {
   const fields = {};
   const sandbox = {assert, navigator:{onLine:false}, window:{}, console, setTimeout,
@@ -84,7 +84,7 @@ test('offline launch uses the current app cache, including nested paths',async()
   vm.runInNewContext(fs.readFileSync('sw.js','utf8'),scope);
   let pending;handlers.install({waitUntil:p=>pending=p});await pending;
   scope.fetch=async()=>{throw Error('offline')};
-  for(const path of ['?source=pwa','app.js','styles.css','manifest.webmanifest','icon.svg','missing']){
+  for(const path of ['?source=pwa','language.js','app.js','styles.css','manifest.webmanifest','icon.svg','missing']){
     handlers.fetch({request:{method:'GET',url:root+path,mode:'navigate'},respondWith:p=>pending=p});
     const response=await pending;
     assert.equal(await response.clone().text(),fs.readFileSync(path==='missing'||path.startsWith('?')?'index.html':path,'utf8'));
@@ -157,4 +157,43 @@ test('draft amount and direction stay with the correct book',()=>run(`
   currentBookId='a';prepareBook();
   assert.equal(elements.moneyOut.value,'200');assert.equal(elements.moneyIn.value,'');
   assert.equal(elements.remarks.value,'Milk'); assert.equal(outgoing,true);
+`));
+test('Nepali and Western input preserve minor units and reject malformed amounts',()=>run(`
+  for (const amount of ['२५०.५०','250.50','२५0.5']) assert.equal(entryAmount(amount,'NPR'),25050);
+  for (const bad of ['-५','२.००१','१e५','2.5.0','5,0','.']) assert.equal(entryAmount(bad,'NPR'),null);
+  assert.equal(entryAmount('२.१२३','KWD'),2123);
+  assert.equal(entryAmount('२.१','JPY'),null);
+  assert.equal(matchesRows([{moneyInMinor:25050}],'२५०.५','all').length,1);
+`));
+test('language selection persists on device and translates labels in both directions',()=>run(`
+  const store={hisabkitab_language:'ne'};
+  localStorage={getItem:key=>store[key],setItem:(key,value)=>store[key]=value};
+  NodeFilter={SHOW_TEXT:4};
+  const label={data:' New entry '};
+  const select={addEventListener:(type,fn)=>select.change=fn};
+  document.documentElement={};
+  document.createTreeWalker=()=>{let n=0;return {nextNode:()=>n++ ? null : label}};
+  document.querySelectorAll=q=>q==='select.language'?[select]:[];
+  let count=0; bindLanguage(()=>count++);
+  assert.equal(label.data,' नयाँ कारोबार ');
+  assert.equal(select.value,'ne');assert.equal(entryLabels()[0],'आम्दानी');
+  select.value='en';select.change();
+  assert.equal(store.hisabkitab_language,'en');assert.equal(label.data,' New entry ');
+  assert.equal(count,1);assert.equal(document.documentElement.lang,'en');
+`));
+test('language and panel switches preserve the draft, direction, book name and sheet columns',()=>run(`
+  document.createElement=()=>({});
+  for(const id of ['moneyIn','moneyOut']) $(id).closest=()=>({});
+  for(const id of ['selectIn','selectOut','entryHeading','historyHeading']) $(id).setAttribute=()=>{};
+  $('quickNotes').replaceChildren=()=>{};
+  elements.moneyIn.value='१२३';elements.remarks.value='Sale';
+  books[0].name='Today';books[0].kind='credit';
+  setDirection(true);showLedger(true);
+  assert.equal($('entryPanel').hidden,true);
+  uiLanguage='ne'; setDirection(outgoing);showLedger(false);
+  assert.equal($('selectOut').textContent,'↗ भुक्तानी');
+  assert.equal(elements.moneyOut.value,'१२३');assert.equal(elements.remarks.value,'Sale');
+  assert.equal($('historyPanel').hidden,true);
+  assert.equal(bookTitle(books[0]),'उधारो · Today');
+  assert.equal(buildDashboardValues({responseTab:'Entries',credit:true})[2][0],'Credit given');
 `));

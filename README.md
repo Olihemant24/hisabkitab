@@ -17,19 +17,25 @@ An offline-first personal cashbook built as an installable Progressive Web App (
 - Unlock with **Face ID / Touch ID / fingerprint** using your browser's passkey. The password itself is never stored on the device.
 - Forgot your password? Erase this device's data, then reconnect your Google Sheet to bring back synced entries.
 
-## Shop workflow in build 46
+## Language and navigation in build 47
+
+Choose English or नेपाली at the top of the app. This setting stays in the current browser. Book names, saved notes, Sheet headers and amounts remain intact. Type either २५०.५० or 250.50. The current book and unfinished entry stay in place when switching languages or opening Transactions. Quick notes opens the shortcuts.
+
+Use the sliders at the top to open Settings. Account, backup, archive and lock controls are grouped there. The offline cache includes the translation file and Noto Sans Devanagari fonts (see fonts/OFL.txt). Google messages, some advanced dialogs and the privacy page are in English.
+
+## Shop workflow
 
 Use **New book → Customer credit (Udhar)** for one customer. Credit given increases the amount due. A payment reduces it. Record cash collected separately as money in in your shop book. For a partially paid sale, enter only the unpaid portion in Udhar. Each credit book can have its own Sheet with Credit given and Payment received columns. The period reset is unavailable for customer books so unpaid balances remain visible.
 
-The balance covers the current period including the opening balance. The two flow totals default to today on this device. **View period** shows the entire active period. Search covers all entries in that period, including those beyond the first 40. Drafts stay separate while switching books in one session. Save before closing or refreshing.
+The balance covers the current period including the opening balance. The two flow totals default to today on this device. The **Today** button shows the entire active period. Search covers all entries in that period, including those beyond the first 40. Drafts stay separate while switching books in one session. Save before closing or refreshing.
 
-## Trying build 46
+## Trying build 47
 
 Run `node --test tests/offline.cjs` for simulated checks. Serve this directory with `python3 -m http.server 8080 --bind 127.0.0.1` and open http://localhost:8080 on that computer. Use a separate HTTPS origin on a phone.
 
 1. Start with an empty test book and a new test Sheet. Wait for the offline indicator. Go offline, save NPR 500 in and NPR 120 out, reopen offline and verify NPR 380.
 2. Reconnect with the app unlocked. If prompted, sign in. Check for two entries only. Repeat sync and verify that each ID occurs once. Repeat with a separate Office book.
-3. For migration, first finish syncing the old app. In an empty, unlinked book choose **Google Sheet & settings → Move from My Cashbook**. Pick a sample Sheet and verify its tab, count, opening and closing balances. Cancel if they differ. Confirmation creates a separate file in My Drive. Only the active tab is imported. Archived tabs stay in the copied spreadsheet. Unsynced and device-only entries are excluded.
+3. For migration, first finish syncing the old app. In an empty, unlinked book choose **Settings → Move from My Cashbook**. Pick a sample Sheet and verify its tab, count, opening and closing balances. Cancel if they differ. Confirmation creates a separate file in My Drive. Only the active tab is imported. Archived tabs stay in the copied spreadsheet. Unsynced and device-only entries are excluded.
 4. Compare the new file and local balances with the original before switching. Keep the old app and Sheet. Only copy workplace data with permission. Direct linking allows edits to the selected Sheet, so use the copy option for migration.
 
 Closed or locked apps do not upload. Sync retries when the app is open, unlocked, online and authorized. Use one device to enter transactions during the pilot.
